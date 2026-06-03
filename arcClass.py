@@ -22,9 +22,6 @@ from PySide6.QtWidgets import (
 class ArcWeightLabel(QGraphicsSimpleTextItem):
     """
     Movable label for the weight of an arc.
-
-    It is a child of ArcItem, but it can be moved manually.
-    The ArcItem stores the offset relative to the midpoint of the arc.
     """
 
     def __init__(self, text="", parent=None):
@@ -68,30 +65,32 @@ class ArcWeightLabel(QGraphicsSimpleTextItem):
 
 class ArcItem(QGraphicsPathItem):
     """
-    Directed arc between two Petri-net nodes.
+    Graphical representation of an arc.
 
-    source_item: source place or transition.
-    target_item: target place or transition.
-    weight: arc weight.
+    arc_type:
+    - regular: directed arc with one arrowhead;
+    - reading: bidirectional test arc;
+    - inhibitor: place-to-transition arc with a small circle at the target.
     """
 
-    def __init__(self, source_item, target_item, weight=1, parent=None):
+    def __init__(self, arc_id, source_item, target_item, weight=1, arc_type="regular", parent=None):
         super().__init__(parent)
 
         if weight < 1:
-            raise ValueError("The arc weight must be a positive integer.")
+            raise ValueError("The arc weight must be greater than or equal to 1.")
 
+        self.arc_id = arc_id
         self.source_item = source_item
         self.target_item = target_item
         self.weight = weight
+        self.arc_type = arc_type
 
         self.arrow_size = 12.0
+        self.inhibitor_circle_radius = 5.0
 
         self._start_point = QPointF()
         self._end_point = QPointF()
         self._mid_point = QPointF()
-
-        # Manual displacement of the weight label relative to the midpoint.
         self._label_offset = QPointF(8, 8)
 
         self.setZValue(-1)
@@ -109,18 +108,10 @@ class ArcItem(QGraphicsPathItem):
         self.update_position()
 
     def boundingRect(self):
-        """
-        Enlarges the repainting area to avoid visual residues
-        from the arrowhead when nodes are moved.
-        """
-        extra = self.arrow_size + self.pen().widthF() + 12
+        extra = max(self.arrow_size, self.inhibitor_circle_radius) + self.pen().widthF() + 12
         return super().boundingRect().adjusted(-extra, -extra, extra, extra)
 
     def register_in_node(self, node):
-        """
-        Registers the arc in the source and target nodes.
-        The node must call arc.update_position() when it moves.
-        """
         if not hasattr(node, "arcs"):
             node.arcs = []
 
@@ -128,9 +119,6 @@ class ArcItem(QGraphicsPathItem):
             node.arcs.append(self)
 
     def update_label_text(self):
-        """
-        Shows the arc weight only if it is different from 1.
-        """
         if self.weight == 1:
             self.label.setText("")
             self.label.setVisible(False)
@@ -140,16 +128,20 @@ class ArcItem(QGraphicsPathItem):
 
     def set_weight(self, weight):
         if weight < 1:
-            raise ValueError("The arc weight must be a positive integer.")
+            raise ValueError("The arc weight must be greater than or equal to 1.")
 
         self.weight = weight
         self.update_label_text()
         self.update_position()
 
+    def set_arc_type(self, arc_type: str):
+        if arc_type not in {"regular", "reading", "inhibitor"}:
+            return
+
+        self.arc_type = arc_type
+        self.update_position()
+
     def update_position(self):
-        """
-        Recomputes the geometry of the arc.
-        """
         self.prepareGeometryChange()
 
         source_center = self.source_item.sceneBoundingRect().center()
@@ -171,19 +163,18 @@ class ArcItem(QGraphicsPathItem):
         )
 
         path = QPainterPath(self._start_point)
-        path.lineTo(self._end_point)
+
+        if self.arc_type == "inhibitor":
+            path.lineTo(self.inhibitor_line_end_point())
+        else:
+            path.lineTo(self._end_point)
+
         self.setPath(path)
 
         self.update_label_position()
         self.update()
 
     def connection_point(self, item, towards_point):
-        """
-        Computes the connection point on the border of the node.
-
-        For places: circle/ellipse boundary.
-        For transitions: rectangle boundary.
-        """
         rect = item.sceneBoundingRect()
         center = rect.center()
 
@@ -196,12 +187,10 @@ class ArcItem(QGraphicsPathItem):
         rx = rect.width() / 2.0
         ry = rect.height() / 2.0
 
-        # Place: circle or ellipse.
         if isinstance(item, QGraphicsEllipseItem):
             scale = 1.0 / sqrt((dx * dx) / (rx * rx) + (dy * dy) / (ry * ry))
             return QPointF(center.x() + dx * scale, center.y() + dy * scale)
 
-        # Transition: rectangle.
         if isinstance(item, QGraphicsRectItem):
             scale_x = rx / abs(dx) if abs(dx) > 1e-9 else float("inf")
             scale_y = ry / abs(dy) if abs(dy) > 1e-9 else float("inf")
@@ -211,9 +200,6 @@ class ArcItem(QGraphicsPathItem):
         return center
 
     def update_label_position(self):
-        """
-        Places the weight label at the arc midpoint plus the manual offset.
-        """
         new_pos = self._mid_point + self._label_offset
 
         self.label._programmatic_move = True
@@ -221,15 +207,9 @@ class ArcItem(QGraphicsPathItem):
         self.label._programmatic_move = False
 
     def update_label_offset_from_position(self):
-        """
-        Updates the manual displacement of the label relative to the arc midpoint.
-        """
         self._label_offset = self.label.pos() - self._mid_point
 
     def paint(self, painter: QPainter, option, widget=None):
-        """
-        Draws the arc line first and then the arrowhead.
-        """
         super().paint(painter, option, widget)
 
         dx = self._end_point.x() - self._start_point.x()
@@ -238,9 +218,24 @@ class ArcItem(QGraphicsPathItem):
         if abs(dx) < 1e-9 and abs(dy) < 1e-9:
             return
 
+        if self.arc_type == "regular":
+            self.draw_arrow_head(painter, self._start_point, self._end_point)
+
+        elif self.arc_type == "reading":
+            self.draw_arrow_head(painter, self._start_point, self._end_point)
+            self.draw_arrow_head(painter, self._end_point, self._start_point)
+
+        elif self.arc_type == "inhibitor":
+            center = self.inhibitor_circle_center()
+            self.draw_inhibitor_circle(painter, center)
+
+    def draw_arrow_head(self, painter: QPainter, start: QPointF, end: QPointF):
+        dx = end.x() - start.x()
+        dy = end.y() - start.y()
+
         angle = atan2(dy, dx)
 
-        p1 = self._end_point
+        p1 = end
 
         p2 = QPointF(
             p1.x() - self.arrow_size * cos(angle - pi / 6),
@@ -258,13 +253,59 @@ class ArcItem(QGraphicsPathItem):
         painter.setBrush(QBrush(Qt.GlobalColor.black))
         painter.drawPolygon(arrow_head)
 
+    def draw_inhibitor_circle(self, painter: QPainter, center: QPointF):
+        painter.setPen(QPen(Qt.GlobalColor.black, 2))
+        painter.setBrush(QBrush(Qt.GlobalColor.white))
+        painter.drawEllipse(
+            center,
+            self.inhibitor_circle_radius,
+            self.inhibitor_circle_radius,
+        )
+
     def remove(self):
-        """
-        Removes the arc from the scene and from the arc lists of its endpoint nodes.
-        """
         for node in (self.source_item, self.target_item):
             if hasattr(node, "arcs") and self in node.arcs:
                 node.arcs.remove(self)
 
         if self.scene() is not None:
             self.scene().removeItem(self)
+
+    def direction_vector(self):
+        """
+        Unit vector from the source endpoint to the target endpoint.
+        """
+        dx = self._end_point.x() - self._start_point.x()
+        dy = self._end_point.y() - self._start_point.y()
+
+        length = sqrt(dx * dx + dy * dy)
+
+        if length < 1e-9:
+            return QPointF(0.0, 0.0)
+
+        return QPointF(dx / length, dy / length)
+
+    def inhibitor_circle_center(self):
+        """
+        Places the inhibitor circle outside the target transition.
+
+        The circle touches the target node border but is not centered on it.
+        """
+        direction = self.direction_vector()
+        r = self.inhibitor_circle_radius
+
+        return QPointF(
+            self._end_point.x() - direction.x() * r,
+            self._end_point.y() - direction.y() * r,
+        )
+
+    def inhibitor_line_end_point(self):
+        """
+        Ends the arc line at the near side of the inhibitor circle.
+        """
+        direction = self.direction_vector()
+        r = self.inhibitor_circle_radius
+
+        return QPointF(
+            self._end_point.x() - direction.x() * 2.0 * r,
+            self._end_point.y() - direction.y() * 2.0 * r,
+        )
