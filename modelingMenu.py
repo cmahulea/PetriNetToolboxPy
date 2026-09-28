@@ -21,6 +21,8 @@ class ModelingMenuController:
         self.petri_net_type_menu = self.modeling_menu.addMenu("Petri Net Type")
 
         self.net_type_group = QActionGroup(self.editor_window)
+        # Petri-net types are strictly mutually exclusive: one, and only one,
+        # type can be checked at any time.
         self.net_type_group.setExclusive(True)
 
         self.net_type_actions = {}
@@ -33,19 +35,19 @@ class ModelingMenuController:
         ]:
             action = QAction(net_type, self.editor_window)
             action.setCheckable(True)
-
-            action.triggered.connect(
-                lambda checked, selected_type=net_type:
-                self.editor_window.set_petri_net_type(selected_type)
-            )
+            action.setData(net_type)
 
             self.net_type_group.addAction(action)
             self.petri_net_type_menu.addAction(action)
             self.net_type_actions[net_type] = action
 
+        # Handle the selection centrally through the exclusive QActionGroup.
+        # This avoids having four independent checkable actions whose visual
+        # state can become out of sync after loading a PNML file.
+        self.net_type_group.triggered.connect(self._on_net_type_triggered)
+
         # Set the initial selection only after every action belongs to the
-        # exclusive QActionGroup. This avoids leaving the default Untimed PN
-        # checked when a loaded model selects another net type.
+        # exclusive QActionGroup.
         self.set_checked_net_type("Untimed PN")
 
         self.modeling_menu.addSeparator()
@@ -99,26 +101,47 @@ class ModelingMenuController:
 
         self.modeling_menu.addAction(self.action_conflict_resolution)
 
-    def set_checked_net_type(self, net_type: str):
-        """Synchronize the menu with the model net type.
-
-        Exactly one entry must be checked.  We explicitly clear every action
-        instead of relying only on QActionGroup's implicit exclusivity because
-        this method is also used after loading a PNML file programmatically.
-        """
+    def _on_net_type_triggered(self, action):
+        """Apply the type selected in the mutually-exclusive menu."""
+        net_type = action.data()
         if net_type not in self.net_type_actions:
             return
 
-        self.net_type_group.setExclusive(False)
+        # QActionGroup has already made this action the unique checked entry,
+        # but synchronize explicitly before updating the model as a safeguard.
+        self.set_checked_net_type(net_type)
+        self.editor_window.set_petri_net_type(net_type)
+
+    def set_checked_net_type(self, net_type: str):
+        """Synchronize the menu with the model net type.
+
+        The QActionGroup remains exclusive at all times.  Selecting the target
+        action therefore unchecks the previously selected type automatically.
+        We never temporarily disable exclusivity, which prevents two net types
+        from being displayed as checked after loading a PNML file.
+        """
+        target_action = self.net_type_actions.get(net_type)
+        if target_action is None:
+            return
+
+        # Prevent programmatic synchronization from invoking the menu handler.
+        self.net_type_group.blockSignals(True)
+        for action in self.net_type_actions.values():
+            action.blockSignals(True)
+
         try:
-            for current_type, action in self.net_type_actions.items():
-                action.blockSignals(True)
-                try:
-                    action.setChecked(current_type == net_type)
-                finally:
-                    action.blockSignals(False)
-        finally:
             self.net_type_group.setExclusive(True)
+            target_action.setChecked(True)
+
+            # Defensive cleanup. Under an exclusive QActionGroup this should
+            # already be true, but explicitly clear any stale checked state.
+            for action in self.net_type_actions.values():
+                if action is not target_action and action.isChecked():
+                    action.setChecked(False)
+        finally:
+            for action in self.net_type_actions.values():
+                action.blockSignals(False)
+            self.net_type_group.blockSignals(False)
 
     def open_conflict_resolution(self):
         dialog = ConflictResolutionDialog(self.editor_window.net, self.editor_window)

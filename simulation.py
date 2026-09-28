@@ -107,16 +107,48 @@ class PetriNetSimulation:
         self.transition_firing_counts[transition_id] += 1
 
     def transition_firing_count_rows(self):
+        """Return firing statistics for every transition.
+
+        For timed Petri nets (T-timed, T-time and P-timed), two additional
+        performance measures are included:
+
+        - throughput = number of firings / total simulation time;
+        - mean_time_between_firings = 1 / throughput = total time / firings.
+
+        If the total simulation time is zero, both measures are undefined and
+        ``None`` is returned.  If time is positive but a transition has never
+        fired, its throughput is 0 and its mean inter-firing time is infinity.
+        """
         rows = []
+        timed_net = not self.net.is_untimed()
+        total_time = float(self.simulation_time)
+
         for transition_id in sorted(self.net.transitions.keys()):
             transition = self.net.transitions[transition_id]
-            rows.append(
-                {
-                    "transition_id": transition_id,
-                    "label": transition.name,
-                    "firings": self.transition_firing_counts.get(transition_id, 0),
-                }
-            )
+            firings = self.transition_firing_counts.get(transition_id, 0)
+
+            row = {
+                "transition_id": transition_id,
+                "label": transition.name,
+                "firings": firings,
+            }
+
+            if timed_net:
+                if total_time <= _TIME_EPSILON:
+                    throughput = None
+                    mean_time_between_firings = None
+                elif firings <= 0:
+                    throughput = 0.0
+                    mean_time_between_firings = float("inf")
+                else:
+                    throughput = firings / total_time
+                    mean_time_between_firings = 1.0 / throughput
+
+                row["throughput"] = throughput
+                row["mean_time_between_firings"] = mean_time_between_firings
+
+            rows.append(row)
+
         return rows
 
     # ------------------------------------------------------------
@@ -577,6 +609,23 @@ class PetriNetSimulation:
             1
             for ready_time in self.place_token_ready_times.get(place_id, [])
             if ready_time > at_time + _TIME_EPSILON
+        )
+
+    def has_frozen_token_in_place(self, place_id: str, at_time: float | None = None) -> bool:
+        """Return True if at least one token is still frozen in a P-timed place.
+
+        A token is frozen at time ``t`` when its availability timestamp is strictly
+        greater than ``t``.  This helper is used by the GUI to fill the place in
+        white whenever at least one frozen token is present.
+        """
+        if place_id not in self.net.places:
+            return False
+        self._ensure_place_token_state_consistent()
+        if at_time is None:
+            at_time = self.simulation_time
+        return any(
+            ready_time > at_time + _TIME_EPSILON
+            for ready_time in self.place_token_ready_times.get(place_id, [])
         )
 
     def _p_timed_is_enabled(self, transition_id: str, at_time: float) -> bool:

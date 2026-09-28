@@ -627,14 +627,19 @@ class PetriNetScene(QGraphicsScene):
             place_item.set_tokens(self.net.places[place_id].tokens)
 
             waiting_tokens = 0
+            frozen_token_present = False
             if p_timed_simulation:
                 waiting_tokens = self.editor_window.simulation.waiting_tokens_in_place(
                     place_id
                 )
+                frozen_token_present = (
+                    self.editor_window.simulation.has_frozen_token_in_place(place_id)
+                )
 
             place_item.set_p_timed_visual_state(
-                p_timed_simulation,
-                waiting_tokens,
+                active=p_timed_simulation,
+                frozen_token_present=frozen_token_present,
+                waiting_tokens=waiting_tokens,
             )
 
     # ------------------------------------------------------------
@@ -1567,6 +1572,10 @@ class PetriNetEditor(QMainWindow):
             QMessageBox.warning(self, "Invalid Petri net type", str(error))
             return
 
+        # Keep the menu and the logical model strictly synchronized.
+        if hasattr(self, "modeling_menu_controller"):
+            self.modeling_menu_controller.set_checked_net_type(self.net.net_type)
+
         # If the model becomes untimed and the active breakpoint is simulation time,
         # reset automatically to the default firing-based breakpoint.
         if (
@@ -1816,14 +1825,16 @@ class PetriNetEditor(QMainWindow):
 
         self.invalidate_reachability_results()
 
-        if hasattr(self, "modeling_menu_controller"):
-            self.modeling_menu_controller.set_checked_net_type(self.net.net_type)
-
         if hasattr(self, "simulation_menu_controller"):
             self.simulation_menu_controller.update_breakpoint_availability()
 
         self.set_application_mode(ApplicationMode.DRAW)
         self.set_drawing_mode(None)
+
+        # Do this last so the PNML type is the only checked menu entry after
+        # all mode-dependent UI updates have completed.
+        if hasattr(self, "modeling_menu_controller"):
+            self.modeling_menu_controller.set_checked_net_type(self.net.net_type)
 
         self.set_clean()
         self.update_simulation_status()

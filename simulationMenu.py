@@ -302,10 +302,14 @@ class SimulationMenuController:
     def show_transition_firing_counts(self):
         rows = self.editor_window.simulation.transition_firing_count_rows()
         total_firings = self.editor_window.simulation.step_counter
+        timed_net = not self.editor_window.net.is_untimed()
+        total_simulation_time = self.editor_window.simulation.simulation_time
 
         dialog = TransitionFiringCountsDialog(
             rows=rows,
             total_firings=total_firings,
+            timed_net=timed_net,
+            total_simulation_time=total_simulation_time,
             parent=self.editor_window,
         )
 
@@ -456,16 +460,21 @@ class SimulationMenuController:
         self.refresh_breakpoint_actions()
 
 class TransitionFiringCountsDialog(QDialog):
-    """
-    Shows the number of firings of each transition.
-    """
+    """Show firing counts and, for timed nets, firing-rate statistics."""
 
-    def __init__(self, rows, total_firings: int, parent=None):
+    def __init__(
+        self,
+        rows,
+        total_firings: int,
+        timed_net: bool = False,
+        total_simulation_time: float = 0.0,
+        parent=None,
+    ):
         super().__init__(parent)
 
         self.setWindowTitle("Transition firing counts")
         self.setModal(True)
-        self.resize(500, 400)
+        self.resize(820 if timed_net else 500, 400)
 
         layout = QVBoxLayout(self)
 
@@ -473,34 +482,72 @@ class TransitionFiringCountsDialog(QDialog):
             QLabel(f"Total number of fired transitions: {total_firings}")
         )
 
+        if timed_net:
+            layout.addWidget(
+                QLabel(f"Total simulation time: {total_simulation_time:.6g}")
+            )
+
         self.table = QTableWidget()
-        self.table.setColumnCount(3)
-        self.table.setHorizontalHeaderLabels(
-            ["Transition ID", "Label", "Number of firings"]
-        )
+
+        if timed_net:
+            headers = [
+                "Transition ID",
+                "Label",
+                "Number of firings",
+                "Throughput",
+                "Mean time between firings",
+            ]
+        else:
+            headers = ["Transition ID", "Label", "Number of firings"]
+
+        self.table.setColumnCount(len(headers))
+        self.table.setHorizontalHeaderLabels(headers)
         self.table.setRowCount(len(rows))
 
         for row_index, row in enumerate(rows):
             self.table.setItem(
-                row_index,
-                0,
-                QTableWidgetItem(row["transition_id"]),
+                row_index, 0, QTableWidgetItem(row["transition_id"])
             )
             self.table.setItem(
-                row_index,
-                1,
-                QTableWidgetItem(row["label"]),
+                row_index, 1, QTableWidgetItem(row["label"])
             )
             self.table.setItem(
-                row_index,
-                2,
-                QTableWidgetItem(str(row["firings"])),
+                row_index, 2, QTableWidgetItem(str(row["firings"]))
             )
+
+            if timed_net:
+                throughput = row.get("throughput")
+                mean_time = row.get("mean_time_between_firings")
+
+                throughput_text = (
+                    "—" if throughput is None else f"{throughput:.6g}"
+                )
+
+                if mean_time is None:
+                    mean_time_text = "—"
+                elif mean_time == float("inf"):
+                    mean_time_text = "∞"
+                else:
+                    mean_time_text = f"{mean_time:.6g}"
+
+                self.table.setItem(
+                    row_index, 3, QTableWidgetItem(throughput_text)
+                )
+                self.table.setItem(
+                    row_index, 4, QTableWidgetItem(mean_time_text)
+                )
 
         self.table.resizeColumnsToContents()
         layout.addWidget(self.table)
 
+        if timed_net:
+            layout.addWidget(
+                QLabel(
+                    "Throughput = firings / total simulation time; "
+                    "mean time between firings = 1 / throughput."
+                )
+            )
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok)
         buttons.accepted.connect(self.accept)
-
         layout.addWidget(buttons)

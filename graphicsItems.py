@@ -1,7 +1,7 @@
 # graphicsItems.py
 
 from PySide6.QtCore import QPointF, Qt
-from PySide6.QtGui import QBrush, QPainter, QPen
+from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 from PySide6.QtWidgets import (
     QGraphicsEllipseItem,
     QGraphicsItem,
@@ -78,15 +78,15 @@ class PlaceItem(BoundedItemMixin, QGraphicsEllipseItem):
         self.tokens = tokens
         self.arcs = []
 
-        # P-timed simulation visual state.  A place containing at least one
-        # token whose residence time has not elapsed is explicitly filled in
-        # white.  During P-timed simulation, places without waiting tokens are
-        # left unfilled so the white timed-place indication is visible.
+        # P-timed simulation visual state. A place containing at least one
+        # token whose residence time has not elapsed is filled with a pale
+        # yellow color, clearly distinguishable from the white background.
+        # Places without waiting tokens are left unfilled during simulation.
         self.p_timed_visual_active = False
         self.timed_waiting_tokens = 0
         self.default_brush = QBrush(Qt.GlobalColor.white)
         self.p_timed_ready_brush = QBrush(Qt.BrushStyle.NoBrush)
-        self.p_timed_waiting_brush = QBrush(Qt.GlobalColor.white)
+        self.p_timed_waiting_brush = QBrush(QColor(255, 245, 180))
 
         self.setPos(x, y)
 
@@ -111,21 +111,26 @@ class PlaceItem(BoundedItemMixin, QGraphicsEllipseItem):
         self.tokens = tokens
         self.update()
 
-    def set_p_timed_visual_state(self, active: bool, waiting_tokens: int = 0):
-        """
-        Update the P-timed place indication.
+    def set_p_timed_visual_state(
+        self,
+        active: bool,
+        frozen_token_present: bool = False,
+        waiting_tokens: int = 0,
+    ):
+        """Update the P-timed place indication.
 
-        While a P-timed simulation is active, a place is filled in white when
-        at least one token is still waiting for its residence time to elapse.
-        Places with no waiting token are left unfilled in that mode.  Outside
-        P-timed simulation the normal white editor fill is restored.
+        During P-timed simulation the place is filled in pale yellow whenever
+        at least one token is frozen (its residence time has not elapsed at the
+        current simulation time). If there is no frozen token, the place is left
+        unfilled. Outside P-timed simulation the normal editor fill is restored.
         """
         self.p_timed_visual_active = bool(active)
         self.timed_waiting_tokens = max(0, int(waiting_tokens))
+        frozen_token_present = bool(frozen_token_present)
 
         if not self.p_timed_visual_active:
             self.setBrush(self.default_brush)
-        elif self.timed_waiting_tokens > 0:
+        elif frozen_token_present:
             self.setBrush(self.p_timed_waiting_brush)
         else:
             self.setBrush(self.p_timed_ready_brush)
