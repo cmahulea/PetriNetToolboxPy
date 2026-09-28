@@ -88,6 +88,9 @@ class PlaceItem(BoundedItemMixin, QGraphicsEllipseItem):
         self.p_timed_ready_brush = QBrush(Qt.BrushStyle.NoBrush)
         self.p_timed_waiting_brush = QBrush(QColor(255, 245, 180))
 
+        # Structural-reduction search highlight (used by RA1, RA2, ...).
+        self.reduction_highlighted = False
+
         self.setPos(x, y)
 
         self.setPen(QPen(Qt.GlobalColor.black, 2))
@@ -99,6 +102,13 @@ class PlaceItem(BoundedItemMixin, QGraphicsEllipseItem):
 
         self.label = MovableLabel(self.name, self)
         self.label.setPos(-12, 30)
+
+    def set_reduction_highlighted(self, highlighted: bool):
+        self.reduction_highlighted = bool(highlighted)
+        color = Qt.GlobalColor.red if self.reduction_highlighted else Qt.GlobalColor.black
+        width = 3 if self.reduction_highlighted else 2
+        self.setPen(QPen(color, width))
+        self.update()
 
     def set_label(self, label: str):
         self.name = label
@@ -191,6 +201,8 @@ class TransitionItem(BoundedItemMixin, QGraphicsRectItem):
 
         self.default_brush = QBrush(Qt.GlobalColor.darkGray)
         self.highlight_brush = QBrush(Qt.GlobalColor.blue)
+        self.reduction_brush = QBrush(Qt.GlobalColor.red)
+        self.reduction_highlighted = False
 
         self.set_transition_rect()
 
@@ -244,9 +256,21 @@ class TransitionItem(BoundedItemMixin, QGraphicsRectItem):
         else:
             self.set_orientation("vertical")
 
+    def set_reduction_highlighted(self, highlighted: bool):
+        self.reduction_highlighted = bool(highlighted)
+        color = Qt.GlobalColor.red if self.reduction_highlighted else Qt.GlobalColor.black
+        width = 3 if self.reduction_highlighted else 2
+        self.setPen(QPen(color, width))
+        self.setBrush(
+            self.reduction_brush if self.reduction_highlighted else self.default_brush
+        )
+        self.update()
+
     def set_highlighted(self, highlighted: bool):
         if highlighted:
             self.setBrush(self.highlight_brush)
+        elif self.reduction_highlighted:
+            self.setBrush(self.reduction_brush)
         else:
             self.setBrush(self.default_brush)
 

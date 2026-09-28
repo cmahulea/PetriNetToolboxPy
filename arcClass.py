@@ -136,6 +136,7 @@ class ArcItem(QGraphicsPathItem):
 
         self.arrow_size = 12.0
         self.inhibitor_circle_radius = 5.0
+        self.reduction_highlighted = False
 
         self._start_point = QPointF()
         self._end_point = QPointF()
@@ -143,6 +144,13 @@ class ArcItem(QGraphicsPathItem):
         self._label_offset = QPointF(8, 8)
         self._updating_handles = False
         self.control_handles = []
+
+        # Last endpoint positions used to detect a rigid multi-selection move.
+        # When both endpoint nodes of a curved arc are selected and Qt moves
+        # them together, the two Bezier control points must follow by exactly
+        # the same translation.
+        self._last_source_center = self.source_item.sceneBoundingRect().center()
+        self._last_target_center = self.target_item.sceneBoundingRect().center()
 
         self.setZValue(-1)
         self.setPen(QPen(Qt.GlobalColor.black, 2))
@@ -162,6 +170,14 @@ class ArcItem(QGraphicsPathItem):
             self.set_control_points(control_points, notify=False)
 
         self.update_position()
+
+    def set_reduction_highlighted(self, highlighted: bool):
+        """Highlight an arc belonging to a reducible construction in red."""
+        self.reduction_highlighted = bool(highlighted)
+        color = Qt.GlobalColor.red if self.reduction_highlighted else Qt.GlobalColor.black
+        self.setPen(QPen(color, 3 if self.reduction_highlighted else 2))
+        self.label.setBrush(QBrush(color))
+        self.update()
 
     # ------------------------------------------------------------
     # Control points / cubic curve
@@ -291,6 +307,53 @@ class ArcItem(QGraphicsPathItem):
         source_center = self.source_item.sceneBoundingRect().center()
         target_center = self.target_item.sceneBoundingRect().center()
 
+        # If the complete selected sub-net is translated, Qt moves the selected
+        # nodes one after another. The control points are children of the arc
+        # (the arc itself is not movable), so they would otherwise remain at
+        # their old scene coordinates. Detect the common endpoint translation
+        # and apply it once to both Bezier handles.
+        control_points_shifted = False
+        if self.has_control_points():
+            source_delta = source_center - self._last_source_center
+            target_delta = target_center - self._last_target_center
+
+            both_endpoints_selected = (
+                self.source_item.isSelected()
+                and self.target_item.isSelected()
+            )
+
+            same_translation = (
+                abs(source_delta.x() - target_delta.x()) < 1e-7
+                and abs(source_delta.y() - target_delta.y()) < 1e-7
+            )
+            nonzero_translation = (
+                abs(source_delta.x()) > 1e-7
+                or abs(source_delta.y()) > 1e-7
+            )
+
+            if both_endpoints_selected and same_translation and nonzero_translation:
+                self._updating_handles = True
+                try:
+                    for handle in self.control_handles:
+                        handle.setPos(handle.pos() + source_delta)
+                finally:
+                    self._updating_handles = False
+
+                control_points_shifted = True
+                self._last_source_center = QPointF(source_center)
+                self._last_target_center = QPointF(target_center)
+
+            elif not both_endpoints_selected:
+                # Ordinary editing of a single endpoint keeps the control points
+                # fixed in scene coordinates. Update the reference positions so a
+                # later group move starts from the correct geometry.
+                self._last_source_center = QPointF(source_center)
+                self._last_target_center = QPointF(target_center)
+
+        else:
+            self._last_source_center = QPointF(source_center)
+            self._last_target_center = QPointF(target_center)
+
         if self.has_control_points():
             cp1 = self.control_handles[0].pos()
             cp2 = self.control_handles[1].pos()
@@ -320,6 +383,11 @@ class ArcItem(QGraphicsPathItem):
         self._mid_point = path.pointAtPercent(0.5)
         self.update_label_position()
         self.update()
+
+        if control_points_shifted:
+            # Persist the automatically translated control points in the logical
+            # arc so Save/PNML stores the moved curve, not its previous shape.
+            self.notify_control_points_changed()
 
     def connection_point(self, item, towards_point):
         rect = item.sceneBoundingRect()
@@ -397,12 +465,14 @@ class ArcItem(QGraphicsPathItem):
             p1.y() - self.arrow_size * sin(angle + pi / 6),
         )
         arrow_head = QPolygonF([p1, p2, p3])
-        painter.setPen(QPen(Qt.GlobalColor.black, 2))
-        painter.setBrush(QBrush(Qt.GlobalColor.black))
+        color = Qt.GlobalColor.red if self.reduction_highlighted else Qt.GlobalColor.black
+        painter.setPen(QPen(color, 2))
+        painter.setBrush(QBrush(color))
         painter.drawPolygon(arrow_head)
 
     def draw_inhibitor_circle(self, painter: QPainter, center: QPointF):
-        painter.setPen(QPen(Qt.GlobalColor.black, 2))
+        color = Qt.GlobalColor.red if self.reduction_highlighted else Qt.GlobalColor.black
+        painter.setPen(QPen(color, 2))
         painter.setBrush(QBrush(Qt.GlobalColor.white))
         painter.drawEllipse(
             center,

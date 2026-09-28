@@ -6,10 +6,12 @@
   <component name="ChangeListManager">
     <list default="true" id="03b097bc-688e-4877-a1cd-fd8f6bd6f292" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/analysisMenu.py" beforeDir="false" afterPath="$PROJECT_DIR$/analysisMenu.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/arcClass.py" beforeDir="false" afterPath="$PROJECT_DIR$/arcClass.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/graphicsItems.py" beforeDir="false" afterPath="$PROJECT_DIR$/graphicsItems.py" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/gui.py" beforeDir="false" afterPath="$PROJECT_DIR$/gui.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/modelingMenu.py" beforeDir="false" afterPath="$PROJECT_DIR$/modelingMenu.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/simulation.py" beforeDir="false" afterPath="$PROJECT_DIR$/simulation.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/reachabilityAnalysis.py" beforeDir="false" afterPath="$PROJECT_DIR$/reachabilityAnalysis.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/requirements.txt" beforeDir="false" afterPath="$PROJECT_DIR$/requirements.txt" afterDir="false" />
       <change beforePath="$PROJECT_DIR$/simulationMenu.py" beforeDir="false" afterPath="$PROJECT_DIR$/simulationMenu.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
@@ -192,7 +194,7 @@
       <workItem from="1790435097040" duration="542000" />
       <workItem from="1790435663600" duration="968000" />
       <workItem from="1790436660909" duration="2631000" />
-      <workItem from="1790581170741" duration="1884000" />
+      <workItem from="1790581170741" duration="8549000" />
     </task>
     <servers />
   </component>
@@ -201,7 +203,7 @@
   </component>
   <component name="com.intellij.coverage.CoverageDataManagerImpl">
     <SUITE FILE_PATH="coverage/PetriNetToolboxPy$gui.coverage" NAME="gui Coverage Results" MODIFIED="1780518817862" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
-    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$main.coverage" NAME="main Coverage Results" MODIFIED="1790582531138" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$main.coverage" NAME="main Coverage Results" MODIFIED="1790603685609" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/PetriNetToolboxPy$graphicsItems.coverage" NAME="graphicsItems Coverage Results" MODIFIED="1780504642324" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/PetriNetToolboxPy$fileActions.coverage" NAME="fileActions Coverage Results" MODIFIED="1780506964179" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
   </component>

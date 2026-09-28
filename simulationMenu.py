@@ -261,7 +261,7 @@ class SimulationMenuController:
         self.simulation_menu.addAction(self.action_create_log_file)
 
         self.action_transition_firing_counts = QAction(
-            "Transition firing counts",
+            "Transition statistics",
             self.editor_window,
         )
         self.action_transition_firing_counts.triggered.connect(
@@ -472,7 +472,7 @@ class TransitionFiringCountsDialog(QDialog):
     ):
         super().__init__(parent)
 
-        self.setWindowTitle("Transition firing counts")
+        self.setWindowTitle("Transition statistics")
         self.setModal(True)
         self.resize(820 if timed_net else 500, 400)
 

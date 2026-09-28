@@ -17,8 +17,12 @@ from PySide6.QtWidgets import (
 
 from reachabilityAnalysis import (
     ReachabilityAnalyzer,
+    analyze_liveness_and_reversibility,
+    reachability_properties_text,
     save_marking_list_txt,
     save_reachability_graph_pdf,
+    save_reachability_properties_txt,
+    save_scc_graph_pdf,
 )
 
 
@@ -43,16 +47,13 @@ def open_file_with_default_viewer(file_path: str):
         subprocess.run(["xdg-open", str(path)], check=False)
 
 
-class MarkingsTextDialog(QDialog):
-    """
-    Window used to display the list of markings generated together with
-    the reachability graph.
-    """
+class TextReportDialog(QDialog):
+    """Simple read-only text report window."""
 
-    def __init__(self, text: str, parent=None):
+    def __init__(self, title: str, text: str, parent=None):
         super().__init__(parent)
 
-        self.setWindowTitle("Reachability graph markings")
+        self.setWindowTitle(title)
         self.setModal(True)
         self.resize(800, 600)
 
@@ -109,10 +110,38 @@ class AnalysisMenuController:
             self.view_reachability_markings
         )
 
+        self.action_rg_properties = QAction(
+            "Liveness and reversibility (SCCs)",
+            self.editor_window,
+        )
+        self.action_rg_properties.setEnabled(False)
+        self.action_rg_properties.setVisible(False)
+        self.action_rg_properties.triggered.connect(
+            self.analyze_reachability_properties
+        )
+
+        self.action_view_scc_graph = QAction(
+            "View strongly connected components",
+            self.editor_window,
+        )
+        self.action_view_scc_graph.setEnabled(False)
+        self.action_view_scc_graph.setVisible(False)
+        self.action_view_scc_graph.triggered.connect(
+            self.view_scc_graph
+        )
+
         self.analysis_menu.addAction(self.action_reachability_graph)
         self.analysis_menu.addSeparator()
         self.analysis_menu.addAction(self.action_view_graph_pdf)
         self.analysis_menu.addAction(self.action_view_markings)
+        self.analysis_menu.addSeparator()
+        self.analysis_menu.addAction(self.action_rg_properties)
+        self.analysis_menu.addAction(self.action_view_scc_graph)
+
+        self.last_reachability_result = None
+        self.last_scc_properties = None
+        self.last_scc_pdf_path = None
+        self.last_properties_txt_path = None
 
         self._application_analysis_enabled = True
         self.update_availability()
@@ -167,6 +196,16 @@ class AnalysisMenuController:
 
         self.action_view_markings.setEnabled(False)
         self.action_view_markings.setVisible(False)
+
+        self.last_reachability_result = None
+        self.last_scc_properties = None
+        self.last_scc_pdf_path = None
+        self.last_properties_txt_path = None
+
+        self.action_rg_properties.setEnabled(False)
+        self.action_rg_properties.setVisible(False)
+        self.action_view_scc_graph.setEnabled(False)
+        self.action_view_scc_graph.setVisible(False)
 
     # ------------------------------------------------------------
     # Reachability graph
@@ -242,12 +281,22 @@ class AnalysisMenuController:
 
         self.editor_window.last_reachability_pdf_path = pdf_path
         self.editor_window.last_reachability_markings_path = txt_path
+        self.last_reachability_result = result
+        self.last_scc_properties = None
+        self.last_scc_pdf_path = None
+        self.last_properties_txt_path = None
 
         self.action_view_graph_pdf.setEnabled(True)
         self.action_view_graph_pdf.setVisible(True)
 
         self.action_view_markings.setEnabled(True)
         self.action_view_markings.setVisible(True)
+
+        complete_rg = result.completed and not result.stopped_by_user
+        self.action_rg_properties.setEnabled(complete_rg)
+        self.action_rg_properties.setVisible(complete_rg)
+        self.action_view_scc_graph.setEnabled(False)
+        self.action_view_scc_graph.setVisible(False)
 
         if result.stopped_by_user:
             QMessageBox.information(
@@ -284,6 +333,116 @@ class AnalysisMenuController:
         )
 
         return answer == QMessageBox.StandardButton.Yes
+
+    # ------------------------------------------------------------
+    # Liveness, reversibility and strongly connected components
+    # ------------------------------------------------------------
+
+    def analyze_reachability_properties(self):
+        result = self.last_reachability_result
+
+        if result is None:
+            QMessageBox.warning(
+                self.editor_window,
+                "No reachability graph available",
+                "Generate a complete reachability graph first.",
+            )
+            return
+
+        if result.stopped_by_user or not result.completed or result.unbounded:
+            QMessageBox.warning(
+                self.editor_window,
+                "Complete reachability graph required",
+                (
+                    "Liveness and reversibility can be checked only from a "
+                    "complete finite reachability graph."
+                ),
+            )
+            return
+
+        try:
+            properties = analyze_liveness_and_reversibility(result)
+        except Exception as error:
+            QMessageBox.critical(
+                self.editor_window,
+                "Reachability-property analysis error",
+                str(error),
+            )
+            return
+
+        scc_pdf_path = self.scc_pdf_path_from_reachability_path(
+            self.editor_window.last_reachability_pdf_path
+        )
+        properties_txt_path = self.properties_txt_path_from_reachability_path(
+            self.editor_window.last_reachability_pdf_path
+        )
+
+        try:
+            save_scc_graph_pdf(result, properties, scc_pdf_path)
+            save_reachability_properties_txt(
+                result,
+                properties,
+                properties_txt_path,
+                self.editor_window.current_file_name,
+            )
+        except Exception as error:
+            QMessageBox.critical(
+                self.editor_window,
+                "SCC graph error",
+                str(error),
+            )
+            return
+
+        self.last_scc_properties = properties
+        self.last_scc_pdf_path = scc_pdf_path
+        self.last_properties_txt_path = properties_txt_path
+
+        self.action_view_scc_graph.setEnabled(True)
+        self.action_view_scc_graph.setVisible(True)
+
+        text = reachability_properties_text(
+            result,
+            properties,
+            self.editor_window.current_file_name,
+        )
+        text += (
+            "\n\nSCC graph PDF:\n"
+            + scc_pdf_path
+            + "\n\nProperty report:\n"
+            + properties_txt_path
+        )
+
+        dialog = TextReportDialog(
+            "Liveness and reversibility",
+            text,
+            self.editor_window,
+        )
+        dialog.exec()
+
+    def view_scc_graph(self):
+        pdf_path = self.last_scc_pdf_path
+
+        if pdf_path is None or not Path(pdf_path).exists():
+            QMessageBox.warning(
+                self.editor_window,
+                "No SCC graph available",
+                (
+                    "Analyze liveness and reversibility first to generate the "
+                    "strongly connected component graph."
+                ),
+            )
+            self.action_view_scc_graph.setEnabled(False)
+            self.action_view_scc_graph.setVisible(False)
+            return
+
+        try:
+            open_file_with_default_viewer(pdf_path)
+        except Exception as error:
+            QMessageBox.critical(
+                self.editor_window,
+                "Open SCC PDF error",
+                str(error),
+            )
 
     # ------------------------------------------------------------
     # View generated files
@@ -333,7 +492,11 @@ class AnalysisMenuController:
         with open(txt_path, "r", encoding="utf-8") as file:
             text = file.read()
 
-        dialog = MarkingsTextDialog(text, self.editor_window)
+        dialog = TextReportDialog(
+            "Reachability graph markings",
+            text,
+            self.editor_window,
+        )
         dialog.exec()
 
     # ------------------------------------------------------------
@@ -355,3 +518,13 @@ class AnalysisMenuController:
     def markings_txt_path_from_pdf_path(pdf_path: str) -> str:
         path = Path(pdf_path)
         return str(path.with_name(path.stem + "_markings.txt"))
+
+    @staticmethod
+    def scc_pdf_path_from_reachability_path(pdf_path: str) -> str:
+        path = Path(pdf_path)
+        return str(path.with_name(path.stem + "_SCC.pdf"))
+
+    @staticmethod
+    def properties_txt_path_from_reachability_path(pdf_path: str) -> str:
+        path = Path(pdf_path)
+        return str(path.with_name(path.stem + "_properties.txt"))

@@ -16,11 +16,16 @@ class ReachabilityResult:
 
     place_ids: list[str] = field(default_factory=list)
     transition_ids: list[str] = field(default_factory=list)
+    transition_labels: dict[str, str] = field(default_factory=dict)
 
     markings: dict[str, tuple[int, ...]] = field(default_factory=dict)
     marking_to_label: dict[tuple[int, ...], str] = field(default_factory=dict)
 
     edges: list[tuple[str, str, str]] = field(default_factory=list)
+    # Transition identifiers parallel to ``edges``.  The visible edge label can
+    # be a user-defined transition name and is therefore not necessarily unique.
+    # Keeping the identifier separately makes structural/property analysis robust.
+    edge_transition_ids: list[str] = field(default_factory=list)
     deadlock_nodes: set[str] = field(default_factory=set)
 
     explored_markings: int = 0
@@ -67,6 +72,10 @@ class ReachabilityAnalyzer:
         result = ReachabilityResult(
             place_ids=self.place_ids,
             transition_ids=self.transition_ids,
+            transition_labels={
+                transition_id: self.transition_label(transition_id)
+                for transition_id in self.transition_ids
+            },
         )
 
         initial_marking = tuple(
@@ -148,6 +157,7 @@ class ReachabilityAnalyzer:
                 result.edges.append(
                     (current_label, target_label, transition_label)
                 )
+                result.edge_transition_ids.append(transition_id)
 
             result.explored_markings += 1
 
@@ -338,6 +348,218 @@ class ReachabilityAnalyzer:
         return transition_id
 
 
+
+# ------------------------------------------------------------
+# Strongly connected components and qualitative properties
+# ------------------------------------------------------------
+
+@dataclass
+class ReachabilityPropertiesResult:
+    """Qualitative properties derived from a complete reachability graph."""
+
+    components: list[list[str]] = field(default_factory=list)
+    transition_ids_by_component: list[set[str]] = field(default_factory=list)
+    missing_transition_ids_by_component: list[set[str]] = field(default_factory=list)
+    is_live: bool = False
+    is_reversible: bool = False
+
+
+def strongly_connected_components(result: ReachabilityResult) -> list[list[str]]:
+    """
+    Return the strongly connected components (SCCs) of the reachability graph.
+
+    Tarjan's algorithm is used so no additional Python dependency is required.
+    Components and marking labels are sorted deterministically for display.
+    """
+    nodes = set(result.markings.keys())
+    adjacency = {node: [] for node in nodes}
+
+    for source_label, target_label, _ in result.edges:
+        nodes.add(source_label)
+        nodes.add(target_label)
+        adjacency.setdefault(source_label, []).append(target_label)
+        adjacency.setdefault(target_label, [])
+
+    index = 0
+    indices: dict[str, int] = {}
+    lowlink: dict[str, int] = {}
+    stack: list[str] = []
+    on_stack: set[str] = set()
+    components: list[list[str]] = []
+
+    def strongconnect(node: str):
+        nonlocal index
+
+        indices[node] = index
+        lowlink[node] = index
+        index += 1
+
+        stack.append(node)
+        on_stack.add(node)
+
+        for successor in adjacency.get(node, []):
+            if successor not in indices:
+                strongconnect(successor)
+                lowlink[node] = min(lowlink[node], lowlink[successor])
+            elif successor in on_stack:
+                lowlink[node] = min(lowlink[node], indices[successor])
+
+        if lowlink[node] == indices[node]:
+            component = []
+            while True:
+                member = stack.pop()
+                on_stack.remove(member)
+                component.append(member)
+                if member == node:
+                    break
+
+            component.sort(key=marking_label_key)
+            components.append(component)
+
+    for node in sorted(nodes, key=marking_label_key):
+        if node not in indices:
+            strongconnect(node)
+
+    components.sort(
+        key=lambda component: marking_label_key(component[0]) if component else 0
+    )
+    return components
+
+
+def analyze_liveness_and_reversibility(
+    result: ReachabilityResult,
+) -> ReachabilityPropertiesResult:
+    """
+    Analyze liveness and reversibility using the user-specified SCC criteria.
+
+    Liveness criterion:
+        The PN is live iff, in every SCC of the reachability graph, every
+        transition can fire.  A transition is considered able to fire in an
+        SCC when at least one RG edge labelled by that transition leaves a
+        marking belonging to that SCC.  Because every marking of an SCC can
+        reach every other marking of the same SCC, this captures the stated
+        criterion directly.
+
+    Reversibility criterion:
+        The PN is reversible iff the complete reachability graph has exactly
+        one SCC.
+
+    These conclusions require a complete finite reachability graph.
+    """
+    if result.unbounded:
+        raise ValueError(
+            "Liveness and reversibility cannot be concluded from the finite RG "
+            "because unboundedness was detected."
+        )
+
+    if result.stopped_by_user or not result.completed:
+        raise ValueError(
+            "Liveness and reversibility require a complete reachability graph."
+        )
+
+    components = strongly_connected_components(result)
+    all_transition_ids = set(result.transition_ids)
+
+    transition_ids_by_component: list[set[str]] = []
+    missing_transition_ids_by_component: list[set[str]] = []
+
+    # New RGs keep an exact transition id parallel to every edge.  This avoids
+    # ambiguity if two transitions happen to have the same visible label.
+    if len(result.edge_transition_ids) != len(result.edges):
+        raise ValueError(
+            "The reachability graph does not contain transition identifiers "
+            "required for SCC property analysis. Please regenerate the RG."
+        )
+
+    for component in components:
+        component_nodes = set(component)
+        fireable = {
+            transition_id
+            for (source_label, _target_label, _visible_label), transition_id
+            in zip(result.edges, result.edge_transition_ids)
+            if source_label in component_nodes
+        }
+
+        transition_ids_by_component.append(fireable)
+        missing_transition_ids_by_component.append(
+            all_transition_ids.difference(fireable)
+        )
+
+    is_live = all(
+        not missing
+        for missing in missing_transition_ids_by_component
+    )
+    is_reversible = len(components) == 1
+
+    return ReachabilityPropertiesResult(
+        components=components,
+        transition_ids_by_component=transition_ids_by_component,
+        missing_transition_ids_by_component=missing_transition_ids_by_component,
+        is_live=is_live,
+        is_reversible=is_reversible,
+    )
+
+
+def reachability_properties_text(
+    result: ReachabilityResult,
+    properties: ReachabilityPropertiesResult,
+    net_name: str = "",
+) -> str:
+    """Build a readable report of SCCs, liveness and reversibility."""
+    lines = []
+    lines.append("Reachability graph qualitative properties")
+    lines.append("========================================")
+    lines.append("")
+
+    if net_name:
+        lines.append(f"Petri net model: {net_name}")
+
+    lines.append(f"Reachable markings: {len(result.markings)}")
+    lines.append(f"Strongly connected components: {len(properties.components)}")
+    lines.append(f"Live: {'YES' if properties.is_live else 'NO'}")
+    lines.append(f"Reversible: {'YES' if properties.is_reversible else 'NO'}")
+    lines.append("")
+
+    lines.append("Criteria used:")
+    lines.append(
+        "- Live iff every transition can fire in every strongly connected component."
+    )
+    lines.append(
+        "- Reversible iff the reachability graph consists of one strongly connected component."
+    )
+    lines.append("")
+
+    for index, component in enumerate(properties.components, start=1):
+        fireable = sorted(properties.transition_ids_by_component[index - 1])
+        missing = sorted(properties.missing_transition_ids_by_component[index - 1])
+
+        def display_transition(transition_id: str) -> str:
+            label = result.transition_labels.get(transition_id, transition_id)
+            if label == transition_id:
+                return transition_id
+            return f"{label} ({transition_id})"
+
+        lines.append(f"SCC {index}")
+        lines.append("-" * (4 + len(str(index))))
+        lines.append("Markings: " + ", ".join(component))
+        lines.append(
+            "Transitions that can fire: "
+            + (
+                ", ".join(display_transition(t) for t in fireable)
+                if fireable else "none"
+            )
+        )
+        lines.append(
+            "Missing transitions: "
+            + (
+                ", ".join(display_transition(t) for t in missing)
+                if missing else "none"
+            )
+        )
+        lines.append("")
+
+    return "\n".join(lines)
+
 # ------------------------------------------------------------
 # Output files
 # ------------------------------------------------------------
@@ -391,6 +613,113 @@ def save_reachability_graph_pdf(result: ReachabilityResult, pdf_path: str):
         ) from error
 
     Path(pdf_path).write_bytes(pdf_bytes)
+
+
+
+def save_scc_graph_pdf(
+    result: ReachabilityResult,
+    properties: ReachabilityPropertiesResult,
+    pdf_path: str,
+):
+    """
+    Draw the reachability graph grouping markings by strongly connected
+    component. Each SCC is enclosed in a labelled Graphviz cluster.
+    """
+    try:
+        from graphviz import Digraph
+    except ImportError as error:
+        raise RuntimeError(
+            "The Python package 'graphviz' is not installed. "
+            "Install it with: pip install graphviz"
+        ) from error
+
+    dot = Digraph("ReachabilityGraphSCC", format="pdf")
+    dot.attr(rankdir="LR")
+    dot.attr(
+        label=(
+            f"Strongly connected components: {len(properties.components)}   |   "
+            f"Live: {'YES' if properties.is_live else 'NO'}   |   "
+            f"Reversible: {'YES' if properties.is_reversible else 'NO'}"
+        ),
+        labelloc="t",
+        fontsize="14",
+    )
+
+    # Cluster colors are deliberately light/dark enough to remain readable in
+    # print while making different SCCs visually distinguishable.
+    cluster_colors = [
+        "#4e79a7", "#f28e2b", "#59a14f", "#e15759",
+        "#76b7b2", "#edc948", "#b07aa1", "#ff9da7",
+        "#9c755f", "#bab0ab",
+    ]
+
+    for index, component in enumerate(properties.components, start=1):
+        color = cluster_colors[(index - 1) % len(cluster_colors)]
+        missing = sorted(properties.missing_transition_ids_by_component[index - 1])
+        missing_display = []
+        for transition_id in missing:
+            label = result.transition_labels.get(transition_id, transition_id)
+            missing_display.append(
+                transition_id if label == transition_id else f"{label} ({transition_id})"
+            )
+
+        with dot.subgraph(name=f"cluster_scc_{index}") as subgraph:
+            subgraph.attr(
+                label=(
+                    f"SCC {index}"
+                    if not missing_display
+                    else f"SCC {index}  |  missing: {', '.join(missing_display)}"
+                ),
+                color=color,
+                penwidth="2",
+                style="rounded",
+            )
+
+            for label in component:
+                if label in result.deadlock_nodes:
+                    subgraph.node(
+                        label,
+                        label=label,
+                        shape="circle",
+                        style="filled",
+                        fillcolor="#ffdddd",
+                        color="red",
+                        fontcolor="red",
+                    )
+                else:
+                    subgraph.node(
+                        label,
+                        label=label,
+                        shape="circle",
+                        color=color,
+                        penwidth="2",
+                    )
+
+    for source_label, target_label, transition_label in result.edges:
+        dot.edge(source_label, target_label, label=transition_label)
+
+    try:
+        pdf_bytes = dot.pipe(format="pdf")
+    except Exception as error:
+        raise RuntimeError(
+            "Graphviz could not generate the SCC PDF. "
+            "Check that the Graphviz system executable is installed and available in PATH."
+        ) from error
+
+    Path(pdf_path).write_bytes(pdf_bytes)
+
+
+def save_reachability_properties_txt(
+    result: ReachabilityResult,
+    properties: ReachabilityPropertiesResult,
+    txt_path: str,
+    net_name: str,
+):
+    """Save the SCC/liveness/reversibility report to a text file."""
+    Path(txt_path).write_text(
+        reachability_properties_text(result, properties, net_name),
+        encoding="utf-8",
+    )
 
 
 def save_marking_list_txt(result: ReachabilityResult, txt_path: str, net_name: str):

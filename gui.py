@@ -35,6 +35,8 @@ import os
 from pnmlIO import save_pnml, load_pnml
 from pathlib import Path
 from analysisMenu import AnalysisMenuController
+from designMenu import DesignMenuController
+from reductionMenu import ReductionMenuController
 
 # ============================================================
 # Fixed editor size
@@ -366,6 +368,19 @@ class PetriNetScene(QGraphicsScene):
         action_properties = menu.addAction("Properties")
         action_delete = menu.addAction("Delete")
 
+        action_apply_reduction = None
+        reduction_controller = getattr(
+            self.editor_window, "reduction_menu_controller", None
+        )
+        if (
+            reduction_controller is not None
+            and reduction_controller.item_belongs_to_active_candidate(place_item)
+        ):
+            action_text = reduction_controller.active_apply_action_text()
+            if action_text:
+                menu.addSeparator()
+                action_apply_reduction = menu.addAction(action_text)
+
         selected_action = menu.exec(screen_pos)
 
         if selected_action == action_view_label:
@@ -377,6 +392,12 @@ class PetriNetScene(QGraphicsScene):
         elif selected_action == action_delete:
             self.delete_place_item(place_item)
 
+        elif (
+            action_apply_reduction is not None
+            and selected_action == action_apply_reduction
+        ):
+            reduction_controller.apply_active_candidate()
+
     def open_transition_context_menu(self, transition_item: TransitionItem, screen_pos):
         menu = QMenu()
 
@@ -384,6 +405,19 @@ class PetriNetScene(QGraphicsScene):
         action_rotate = menu.addAction("Rotate")
         action_properties = menu.addAction("Properties")
         action_delete = menu.addAction("Delete")
+
+        action_apply_reduction = None
+        reduction_controller = getattr(
+            self.editor_window, "reduction_menu_controller", None
+        )
+        if (
+            reduction_controller is not None
+            and reduction_controller.item_belongs_to_active_candidate(transition_item)
+        ):
+            action_text = reduction_controller.active_apply_action_text()
+            if action_text:
+                menu.addSeparator()
+                action_apply_reduction = menu.addAction(action_text)
 
         selected_action = menu.exec(screen_pos)
 
@@ -399,6 +433,12 @@ class PetriNetScene(QGraphicsScene):
         elif selected_action == action_delete:
             self.delete_transition_item(transition_item)
 
+        elif (
+            action_apply_reduction is not None
+            and selected_action == action_apply_reduction
+        ):
+            reduction_controller.apply_active_candidate()
+
     def open_arc_context_menu(self, arc_item: ArcItem, screen_pos):
         menu = QMenu()
 
@@ -410,6 +450,19 @@ class PetriNetScene(QGraphicsScene):
         menu.addSeparator()
         action_properties = menu.addAction("Properties")
         action_delete = menu.addAction("Delete")
+
+        action_apply_reduction = None
+        reduction_controller = getattr(
+            self.editor_window, "reduction_menu_controller", None
+        )
+        if (
+            reduction_controller is not None
+            and reduction_controller.item_belongs_to_active_candidate(arc_item)
+        ):
+            action_text = reduction_controller.active_apply_action_text()
+            if action_text:
+                menu.addSeparator()
+                action_apply_reduction = menu.addAction(action_text)
 
         selected_action = menu.exec(screen_pos)
 
@@ -428,6 +481,12 @@ class PetriNetScene(QGraphicsScene):
 
         elif selected_action == action_delete:
             self.delete_arc_item(arc_item)
+
+        elif (
+            action_apply_reduction is not None
+            and selected_action == action_apply_reduction
+        ):
+            reduction_controller.apply_active_candidate()
 
     # ------------------------------------------------------------
     # Create graphical and logical elements
@@ -643,6 +702,41 @@ class PetriNetScene(QGraphicsScene):
             )
 
     # ------------------------------------------------------------
+    # Structural-reduction highlighting
+    # ------------------------------------------------------------
+
+    def clear_reduction_highlight(self):
+        for item in self.place_items.values():
+            if hasattr(item, "set_reduction_highlighted"):
+                item.set_reduction_highlighted(False)
+
+        for item in self.transition_items.values():
+            if hasattr(item, "set_reduction_highlighted"):
+                item.set_reduction_highlighted(False)
+
+        for item in self.arc_items.values():
+            if hasattr(item, "set_reduction_highlighted"):
+                item.set_reduction_highlighted(False)
+
+    def highlight_reduction_candidate(self, candidate):
+        """Paint the nodes and arcs of the active reduction construction in red."""
+        self.clear_reduction_highlight()
+
+        for node_id in candidate.node_ids():
+            item = self.place_items.get(node_id) or self.transition_items.get(node_id)
+            if item is not None and hasattr(item, "set_reduction_highlighted"):
+                item.set_reduction_highlighted(True)
+
+        for arc_id in candidate.arc_ids():
+            item = self.arc_items.get(arc_id)
+            if item is not None and hasattr(item, "set_reduction_highlighted"):
+                item.set_reduction_highlighted(True)
+
+    def highlight_ra1_candidate(self, candidate):
+        """Backward-compatible alias used by older RA1 code."""
+        self.highlight_reduction_candidate(candidate)
+
+    # ------------------------------------------------------------
     # Initial example net
     # ------------------------------------------------------------
 
@@ -755,6 +849,8 @@ class PetriNetEditor(QMainWindow):
         self.file_menu_controller = FileMenuController(self)
         self.modeling_menu_controller = ModelingMenuController(self)
         self.simulation_menu_controller = SimulationMenuController(self)
+        self.design_menu_controller = DesignMenuController(self)
+        self.reduction_menu_controller = ReductionMenuController(self)
         self.analysis_menu_controller = AnalysisMenuController(self)
         self.simulation_menu_controller.update_breakpoint_availability()
 
@@ -796,6 +892,9 @@ class PetriNetEditor(QMainWindow):
         """
         Marks the model as modified and invalidates analysis results.
         """
+        if hasattr(self, "reduction_menu_controller"):
+            self.reduction_menu_controller.clear_active_candidate()
+
         if not self.is_dirty:
             self.is_dirty = True
             self.update_window_title()
@@ -860,6 +959,9 @@ class PetriNetEditor(QMainWindow):
             return
 
         self.stop_run()
+
+        if hasattr(self, "reduction_menu_controller"):
+            self.reduction_menu_controller.clear_active_candidate()
 
         self.scene.clear_editor_scene()
         self.net.clear(reset_type=True)
@@ -1158,6 +1260,12 @@ class PetriNetEditor(QMainWindow):
             if hasattr(self, "analysis_menu_controller"):
                 self.analysis_menu_controller.set_enabled(True)
 
+            if hasattr(self, "design_menu_controller"):
+                self.design_menu_controller.set_enabled(True)
+
+            if hasattr(self, "reduction_menu_controller"):
+                self.reduction_menu_controller.set_enabled(True)
+
         elif mode == ApplicationMode.SIMULATION:
             self.set_drawing_mode(None)
 
@@ -1182,6 +1290,12 @@ class PetriNetEditor(QMainWindow):
 
             if hasattr(self, "analysis_menu_controller"):
                 self.analysis_menu_controller.set_enabled(False)
+
+            if hasattr(self, "design_menu_controller"):
+                self.design_menu_controller.set_enabled(False)
+
+            if hasattr(self, "reduction_menu_controller"):
+                self.reduction_menu_controller.set_enabled(False)
 
         self.update_switch_button_style()
 
@@ -1590,6 +1704,12 @@ class PetriNetEditor(QMainWindow):
         if hasattr(self, "analysis_menu_controller"):
             self.analysis_menu_controller.update_availability()
 
+        if hasattr(self, "design_menu_controller"):
+            self.design_menu_controller.update_availability()
+
+        if hasattr(self, "reduction_menu_controller"):
+            self.reduction_menu_controller.update_availability()
+
         self.statusBar().showMessage(
             f"Petri net type: {net_type}. {self.simulation.breakpoint_description()}"
         )
@@ -1701,6 +1821,9 @@ class PetriNetEditor(QMainWindow):
         """
         Marks the model as modified and invalidates analysis results.
         """
+        if hasattr(self, "reduction_menu_controller"):
+            self.reduction_menu_controller.clear_active_candidate()
+
         if not self.is_dirty:
             self.is_dirty = True
             self.update_window_title()
@@ -1806,6 +1929,9 @@ class PetriNetEditor(QMainWindow):
             return
 
         self.stop_run()
+
+        if hasattr(self, "reduction_menu_controller"):
+            self.reduction_menu_controller.clear_active_candidate()
 
         self.net = loaded_net
         self.net.rebuild_transition_structures()
