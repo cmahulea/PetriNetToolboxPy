@@ -67,6 +67,9 @@ class Arc:
     target: str
     weight: int = 1
     arc_type: str = "regular"
+    # Optional cubic-Bezier control points in scene coordinates.
+    # Empty list means a straight arc.
+    control_points: list[tuple[float, float]] = field(default_factory=list)
 
 @dataclass
 class TransitionStructure:
@@ -420,7 +423,7 @@ class PetriNet:
 
         return transition_id
 
-    def add_arc(self, source: str, target: str, weight=1, arc_type="regular") -> str:
+    def add_arc(self, source: str, target: str, weight=1, arc_type="regular", control_points=None) -> str:
         self._validate_arc(source, target, weight, arc_type)
 
         self._arc_counter += 1
@@ -432,6 +435,7 @@ class PetriNet:
             target=target,
             weight=weight,
             arc_type=arc_type,
+            control_points=list(control_points or []),
         )
 
         self.rebuild_transition_structures()

@@ -305,6 +305,7 @@ class PetriNetScene(QGraphicsScene):
                 target_item=target_item,
                 weight=arc.weight,
                 arc_type=arc.arc_type,
+                control_points=arc.control_points,
             )
 
             self.arc_items[arc_id] = arc_item
@@ -401,12 +402,28 @@ class PetriNetScene(QGraphicsScene):
     def open_arc_context_menu(self, arc_item: ArcItem, screen_pos):
         menu = QMenu()
 
+        if arc_item.has_control_points():
+            action_curve = menu.addAction("Remove curve points")
+        else:
+            action_curve = menu.addAction("Add curve points")
+
+        menu.addSeparator()
         action_properties = menu.addAction("Properties")
         action_delete = menu.addAction("Delete")
 
         selected_action = menu.exec(screen_pos)
 
-        if selected_action == action_properties:
+        if selected_action == action_curve:
+            if arc_item.has_control_points():
+                arc_item.remove_control_points()
+            else:
+                arc_item.add_control_points()
+                # Keep the edited arc selected so its control points remain visible
+                # immediately after choosing "Add curve points".
+                arc_item.setSelected(True)
+                arc_item._update_control_points_visibility(True)
+
+        elif selected_action == action_properties:
             self.editor_window.edit_arc_properties(arc_item)
 
         elif selected_action == action_delete:
@@ -580,14 +597,45 @@ class PetriNetScene(QGraphicsScene):
         if self.editor_window is not None:
             self.editor_window.mark_dirty()
 
+    def notify_arc_control_points_changed(self, arc_item: ArcItem):
+        """Stores graphical Bezier control points in the logical arc."""
+        arc = self.net.arcs.get(arc_item.arc_id)
+        if arc is None:
+            return
+
+        arc.control_points = arc_item.control_point_positions()
+
+        if self.editor_window is not None:
+            self.editor_window.mark_dirty()
+
     # ------------------------------------------------------------
     # Simulation visual update
     # ------------------------------------------------------------
 
     def update_tokens_from_net(self):
+        p_timed_simulation = (
+            self.editor_window is not None
+            and self.editor_window.application_mode == ApplicationMode.SIMULATION
+            and self.net.is_p_timed()
+            and hasattr(self.editor_window, "simulation")
+        )
+
         for place_id, place_item in self.place_items.items():
-            if place_id in self.net.places:
-                place_item.set_tokens(self.net.places[place_id].tokens)
+            if place_id not in self.net.places:
+                continue
+
+            place_item.set_tokens(self.net.places[place_id].tokens)
+
+            waiting_tokens = 0
+            if p_timed_simulation:
+                waiting_tokens = self.editor_window.simulation.waiting_tokens_in_place(
+                    place_id
+                )
+
+            place_item.set_p_timed_visual_state(
+                p_timed_simulation,
+                waiting_tokens,
+            )
 
     # ------------------------------------------------------------
     # Initial example net
@@ -660,6 +708,10 @@ class PetriNetEditor(QMainWindow):
         self.scene = PetriNetScene(self.net, editor_window=self)
 
         self.view = QGraphicsView(self.scene)
+        # In selection mode, dragging on empty canvas creates a rubber-band
+        # selection rectangle. Qt then moves all selected movable nodes together
+        # when any selected node is dragged.
+        self.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
 
         self.view.setRenderHints(
             QPainter.RenderHint.Antialiasing
@@ -702,8 +754,9 @@ class PetriNetEditor(QMainWindow):
         self.simulation_menu_controller.update_breakpoint_availability()
 
         self.create_toolbar()
-        self.scene.create_example_net()
 
+        # Start with an empty Petri-net editor.  Nodes are created only by the
+        # user (or loaded from a PNML file).
         self.set_application_mode(ApplicationMode.DRAW)
 
         QTimer.singleShot(0, self.scroll_to_top_left)
@@ -1088,6 +1141,7 @@ class PetriNetEditor(QMainWindow):
 
             self.action_switch_mode.setText("Switch to Simulation")
             self.scene.set_mode(EditorMode.SELECT)
+            self.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
 
             self.set_simulation_status_visible(False)
 
@@ -1111,6 +1165,7 @@ class PetriNetEditor(QMainWindow):
 
             self.action_switch_mode.setText("Switch to Draw")
             self.scene.set_mode(EditorMode.SELECT)
+            self.view.setDragMode(QGraphicsView.DragMode.NoDrag)
 
             self.update_simulation_status()
             self.set_simulation_status_visible(True)
@@ -1202,8 +1257,10 @@ class PetriNetEditor(QMainWindow):
         self.scene.set_mode(mode)
 
         if mode is None:
+            self.view.setDragMode(QGraphicsView.DragMode.RubberBandDrag)
             self.statusBar().showMessage("Draw mode: selection")
         else:
+            self.view.setDragMode(QGraphicsView.DragMode.NoDrag)
             self.statusBar().showMessage(f"Draw mode: {mode}")
 
     def set_drawing_actions_enabled(self, enabled: bool):
@@ -1520,6 +1577,9 @@ class PetriNetEditor(QMainWindow):
 
         if hasattr(self, "simulation_menu_controller"):
             self.simulation_menu_controller.update_breakpoint_availability()
+
+        if hasattr(self, "analysis_menu_controller"):
+            self.analysis_menu_controller.update_availability()
 
         self.statusBar().showMessage(
             f"Petri net type: {net_type}. {self.simulation.breakpoint_description()}"

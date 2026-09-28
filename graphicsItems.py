@@ -78,10 +78,20 @@ class PlaceItem(BoundedItemMixin, QGraphicsEllipseItem):
         self.tokens = tokens
         self.arcs = []
 
+        # P-timed simulation visual state.  A place containing at least one
+        # token whose residence time has not elapsed is explicitly filled in
+        # white.  During P-timed simulation, places without waiting tokens are
+        # left unfilled so the white timed-place indication is visible.
+        self.p_timed_visual_active = False
+        self.timed_waiting_tokens = 0
+        self.default_brush = QBrush(Qt.GlobalColor.white)
+        self.p_timed_ready_brush = QBrush(Qt.BrushStyle.NoBrush)
+        self.p_timed_waiting_brush = QBrush(Qt.GlobalColor.white)
+
         self.setPos(x, y)
 
         self.setPen(QPen(Qt.GlobalColor.black, 2))
-        self.setBrush(QBrush(Qt.GlobalColor.white))
+        self.setBrush(self.default_brush)
 
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsMovable, True)
         self.setFlag(QGraphicsItem.GraphicsItemFlag.ItemIsSelectable, True)
@@ -99,6 +109,27 @@ class PlaceItem(BoundedItemMixin, QGraphicsEllipseItem):
 
     def set_tokens(self, tokens):
         self.tokens = tokens
+        self.update()
+
+    def set_p_timed_visual_state(self, active: bool, waiting_tokens: int = 0):
+        """
+        Update the P-timed place indication.
+
+        While a P-timed simulation is active, a place is filled in white when
+        at least one token is still waiting for its residence time to elapse.
+        Places with no waiting token are left unfilled in that mode.  Outside
+        P-timed simulation the normal white editor fill is restored.
+        """
+        self.p_timed_visual_active = bool(active)
+        self.timed_waiting_tokens = max(0, int(waiting_tokens))
+
+        if not self.p_timed_visual_active:
+            self.setBrush(self.default_brush)
+        elif self.timed_waiting_tokens > 0:
+            self.setBrush(self.p_timed_waiting_brush)
+        else:
+            self.setBrush(self.p_timed_ready_brush)
+
         self.update()
 
     def itemChange(self, change, value):

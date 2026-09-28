@@ -196,50 +196,63 @@ class ReachabilityAnalyzer:
 
     def apply_priority_conflict_resolution(self, enabled_transitions: list[str]) -> list[str]:
         """
-        Applies user-defined conflict-resolution sets.
+        Applies user-defined conflict-resolution rules to the transitions that
+        are enabled at the marking being explored.
 
-        For reachability analysis:
-        - priority rules remove transitions with lower priority;
-        - probability rules keep transitions with positive probability.
+        For a priority rule it is NOT necessary for the complete user-defined
+        set to be enabled.  The rule is applied to the enabled subset of that
+        set.  Only transitions with the highest priority (smallest numeric
+        value; priority 0 is highest) remain enabled.  If several transitions
+        have the same highest priority, all of them remain possible successors
+        in the reachability graph.
+
+        Probability rules do not choose a single transition in reachability
+        analysis because every positive-probability firing is reachable.  Their
+        previous semantics are preserved: when the complete configured set is
+        enabled, transitions with probability 0 are removed.
         """
         enabled = set(enabled_transitions)
 
         for conflict_id in sorted(self.net.conflict_resolution_sets.keys()):
             conflict_set = self.net.conflict_resolution_sets[conflict_id]
 
-            conflict_transitions = [
+            configured = {
                 transition_id
                 for transition_id in conflict_set.transition_ids
                 if transition_id in self.net.transitions
-            ]
+            }
 
-            if len(conflict_transitions) < 2:
-                continue
-
-            if not set(conflict_transitions).issubset(enabled):
+            if not configured:
                 continue
 
             if conflict_set.resolution_type == "priority":
-                priorities = {
-                    transition_id: int(conflict_set.priorities.get(transition_id, 0))
-                    for transition_id in conflict_transitions
+                active = configured.intersection(enabled)
+
+                if len(active) <= 1:
+                    continue
+
+                best_priority = min(
+                    int(conflict_set.priorities.get(transition_id, 0))
+                    for transition_id in active
+                )
+
+                lower_priority = {
+                    transition_id
+                    for transition_id in active
+                    if int(conflict_set.priorities.get(transition_id, 0))
+                    > best_priority
                 }
 
-                best_priority = min(priorities.values())
-
-                transitions_to_remove = [
-                    transition_id
-                    for transition_id, priority in priorities.items()
-                    if priority > best_priority
-                ]
-
-                for transition_id in transitions_to_remove:
-                    enabled.discard(transition_id)
+                enabled.difference_update(lower_priority)
 
             elif conflict_set.resolution_type == "probability":
-                # In a reachability graph, all transitions with non-zero
-                # probability remain possible.
-                for transition_id in conflict_transitions:
+                # In a reachability graph, all positive-probability outcomes
+                # remain possible.  Keep the established rule that probability
+                # resolution applies when the complete configured set is enabled.
+                if not configured.issubset(enabled):
+                    continue
+
+                for transition_id in configured:
                     probability = float(
                         conflict_set.probabilities.get(transition_id, 0.0)
                     )

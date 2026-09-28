@@ -214,6 +214,15 @@ def save_pnml(net: PetriNet, filename: str):
         ts = add_toolspecific(arc_el)
         add_simple_text(ts, "arcType", arc.arc_type)
 
+        if len(arc.control_points) == 2:
+            control_points_el = ET.SubElement(ts, qname("controlPoints"))
+            for x, y in arc.control_points:
+                ET.SubElement(
+                    control_points_el,
+                    qname("point"),
+                    {"x": str(x), "y": str(y)},
+                )
+
     tree = ET.ElementTree(root)
     ET.indent(tree, space="    ")
 
@@ -349,9 +358,19 @@ def load_pnml(filename: str) -> PetriNet:
         weight = parse_int(weight_text, default=1)
 
         arc_type = "regular"
+        control_points = []
         ts = child(arc_el, "toolspecific")
         if ts is not None:
             arc_type = child_text(ts, "arcType", default="regular")
+            control_points_el = child(ts, "controlPoints")
+            if control_points_el is not None:
+                for point_el in children(control_points_el, "point")[:2]:
+                    control_points.append((
+                        parse_float(point_el.attrib.get("x"), 0.0),
+                        parse_float(point_el.attrib.get("y"), 0.0),
+                    ))
+            if len(control_points) != 2:
+                control_points = []
 
         net.arcs[arc_id] = Arc(
             id=arc_id,
@@ -359,6 +378,7 @@ def load_pnml(filename: str) -> PetriNet:
             target=target,
             weight=weight,
             arc_type=arc_type,
+            control_points=control_points,
         )
 
     net._place_counter = PetriNet._max_counter(net.places.keys(), "p")

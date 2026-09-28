@@ -114,8 +114,43 @@ class AnalysisMenuController:
         self.analysis_menu.addAction(self.action_view_graph_pdf)
         self.analysis_menu.addAction(self.action_view_markings)
 
+        self._application_analysis_enabled = True
+        self.update_availability()
+
     def set_enabled(self, enabled: bool):
-        self.analysis_menu.setEnabled(enabled)
+        """
+        Enables Analysis only when the editor is in a mode where analysis is
+        allowed *and* the current model is an Untimed PN.
+
+        Reachability graphs are marking-based and are therefore offered only
+        for untimed nets. Timed nets require a state-class graph, which is not
+        implemented yet.
+        """
+        self._application_analysis_enabled = bool(enabled)
+        self.update_availability()
+
+    def update_availability(self):
+        """Synchronize Analysis-menu availability with the net type."""
+        application_enabled = getattr(
+            self,
+            "_application_analysis_enabled",
+            True,
+        )
+        untimed = self.editor_window.net.is_untimed()
+
+        available = application_enabled and untimed
+        self.analysis_menu.setEnabled(available)
+        self.action_reachability_graph.setEnabled(available)
+
+        if untimed:
+            self.action_reachability_graph.setToolTip(
+                "Build the reachability graph of the Untimed PN."
+            )
+        else:
+            self.action_reachability_graph.setToolTip(
+                "Reachability graph is available only for Untimed PN. "
+                "Timed nets require a state class graph (not implemented yet)."
+            )
 
     def invalidate_reachability_results(self):
         """
@@ -138,6 +173,21 @@ class AnalysisMenuController:
     # ------------------------------------------------------------
 
     def compute_reachability_graph(self):
+        # Safety guard in addition to disabling the menu/action.  A classical
+        # reachability graph contains markings only and is valid here only for
+        # an Untimed PN.  Timed models need a state-class graph instead.
+        if not self.editor_window.net.is_untimed():
+            QMessageBox.information(
+                self.editor_window,
+                "Analysis not available",
+                (
+                    "Reachability graph can be generated only for an Untimed PN.\n\n"
+                    "T-timed PN, T-time PN and P-timed PN require a state "
+                    "class graph, which is not implemented yet."
+                ),
+            )
+            return
+
         default_pdf_path = self.default_reachability_pdf_path()
 
         pdf_path, _ = QFileDialog.getSaveFileName(

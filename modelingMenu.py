@@ -34,9 +34,6 @@ class ModelingMenuController:
             action = QAction(net_type, self.editor_window)
             action.setCheckable(True)
 
-            if net_type == "Untimed PN":
-                action.setChecked(True)
-
             action.triggered.connect(
                 lambda checked, selected_type=net_type:
                 self.editor_window.set_petri_net_type(selected_type)
@@ -45,6 +42,11 @@ class ModelingMenuController:
             self.net_type_group.addAction(action)
             self.petri_net_type_menu.addAction(action)
             self.net_type_actions[net_type] = action
+
+        # Set the initial selection only after every action belongs to the
+        # exclusive QActionGroup. This avoids leaving the default Untimed PN
+        # checked when a loaded model selects another net type.
+        self.set_checked_net_type("Untimed PN")
 
         self.modeling_menu.addSeparator()
 
@@ -98,12 +100,25 @@ class ModelingMenuController:
         self.modeling_menu.addAction(self.action_conflict_resolution)
 
     def set_checked_net_type(self, net_type: str):
-        action = self.net_type_actions.get(net_type)
+        """Synchronize the menu with the model net type.
 
-        if action is not None:
-            action.blockSignals(True)
-            action.setChecked(True)
-            action.blockSignals(False)
+        Exactly one entry must be checked.  We explicitly clear every action
+        instead of relying only on QActionGroup's implicit exclusivity because
+        this method is also used after loading a PNML file programmatically.
+        """
+        if net_type not in self.net_type_actions:
+            return
+
+        self.net_type_group.setExclusive(False)
+        try:
+            for current_type, action in self.net_type_actions.items():
+                action.blockSignals(True)
+                try:
+                    action.setChecked(current_type == net_type)
+                finally:
+                    action.blockSignals(False)
+        finally:
+            self.net_type_group.setExclusive(True)
 
     def open_conflict_resolution(self):
         dialog = ConflictResolutionDialog(self.editor_window.net, self.editor_window)

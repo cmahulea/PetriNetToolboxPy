@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project version="4">
+  <component name="AutoImportSettings">
+    <option name="autoReloadType" value="ALL" />
+  </component>
+  <component name="ChangeListManager">
+    <list default="true" id="03b097bc-688e-4877-a1cd-fd8f6bd6f292" name="Changes" comment="">
+      <change beforePath="$PROJECT_DIR$/.idea/.gitignore" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/PetriNetToolboxPy.iml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/inspectionProfiles/profiles_settings.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/inspectionProfiles/profiles_settings.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/misc.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/modules.xml" beforeDir="false" />
+      <change beforePath="$PROJECT_DIR$/.idea/vcs.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/vcs.xml" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/analysisMenu.py" beforeDir="false" afterPath="$PROJECT_DIR$/analysisMenu.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/arcClass.py" beforeDir="false" afterPath="$PROJECT_DIR$/arcClass.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/graphicsItems.py" beforeDir="false" afterPath="$PROJECT_DIR$/graphicsItems.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/gui.py" beforeDir="false" afterPath="$PROJECT_DIR$/gui.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/modelingMenu.py" beforeDir="false" afterPath="$PROJECT_DIR$/modelingMenu.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/petriNet.py" beforeDir="false" afterPath="$PROJECT_DIR$/petriNet.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/pnmlIO.py" beforeDir="false" afterPath="$PROJECT_DIR$/pnmlIO.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/reachabilityAnalysis.py" beforeDir="false" afterPath="$PROJECT_DIR$/reachabilityAnalysis.py" afterDir="false" />
+      <change beforePath="$PROJECT_DIR$/simulation.py" beforeDir="false" afterPath="$PROJECT_DIR$/simulation.py" afterDir="false" />
+    </list>
+    <option name="SHOW_DIALOG" value="false" />
+    <option name="HIGHLIGHT_CONFLICTS" value="true" />
+    <option name="HIGHLIGHT_NON_ACTIVE_CHANGELIST" value="false" />
+    <option name="LAST_RESOLUTION" value="IGNORE" />
+  </component>
+  <component name="FileTemplateManagerImpl">
+    <option name="RECENT_TEMPLATES">
+      <list>
+        <option value="Python Script" />
+      </list>
+    </option>
+  </component>
+  <component name="Git.Settings">
+    <option name="RECENT_GIT_ROOT_PATH" value="$PROJECT_DIR$" />
+  </component>
+  <component name="GitHubPullRequestSearchHistory">{
+  &quot;lastFilter&quot;: {
+    &quot;state&quot;: &quot;OPEN&quot;,
+    &quot;assignee&quot;: &quot;cmahulea&quot;
+  }
+}</component>
+  <component name="GithubPullRequestsUISettings">{
+  &quot;selectedUrlAndAccountId&quot;: {
+    &quot;url&quot;: &quot;https://github.com/cmahulea/PetriNetToolboxPy.git&quot;,
+    &quot;accountId&quot;: &quot;13b1df9f-a05d-489c-be4c-2ddfdfe5d68c&quot;
+  }
+}</component>
+  <component name="McpProjectServerCommands">
+    <commands />
+    <urls />
+  </component>
+  <component name="NextEditCompletionFeaturesState">
+    <decayedCancelled>
+      <entry key="MS100" value="1.0131390065600052" />
+      <entry key="MS500" value="1.4507098866458201" />
+      <entry key="S2" value="3.991329924736881" />
+      <entry key="S5" value="7.3274935880675685" />
+      <entry key="S10" value="9.305753505277599" />
+      <entry key="S30" value="11.0074965707903" />
+      <entry key="S60" value="11.490871380082703" />
+      <entry key="M2" value="11.742129739715987" />
+      <entry key="M5" value="11.896047092429864" />
+      <entry key="M10" value="11.947888453091712" />
+      <entry key="M15" value="11.965229440001828" />
+      <entry key="M30" value="11.983350273392736" />
+      <entry key="H1" value="12.018698460951043" />
+      <entry key="H2" value="12.161184151833858" />
+      <entry key="H4" value="12.404685823746645" />
+      <entry key="D1" value="12.860448466683811" />
+      <entry key="W1" value="12.978764339662712" />
+    </decayedCancelled>
+    <decayedSelected>
+      <entry key="MS100" value="0.0" />
+      <entry key="MS500" value="0.0" />
+      <entry key="S2" value="0.0" />
+      <entry key="S5" value="0.0" />
+      <entry key="S10" value="0.0" />
+      <entry key="S30" value="0.0" />
+      <entry key="S60" value="0.0" />
+      <entry key="M2" value="0.0" />
+      <entry key="M5" value="0.0" />
+      <entry key="M10" value="0.0" />
+      <entry key="M15" value="0.0" />
+      <entry key="M30" value="0.0" />
+      <entry key="H1" value="0.0" />
+      <entry key="H2" value="0.0" />
+      <entry key="H4" value="0.0" />
+      <entry key="D1" value="0.0" />
+      <entry key="W1" value="0.0" />
+    </decayedSelected>
+    <decayedShown>
+      <entry key="MS100" value="0.08246925939416397" />
+      <entry key="MS500" value="0.664295668492611" />
+      <entry key="S2" value="3.4684760960900554" />
+      <entry key="S5" value="7.052484379646443" />
+      <entry key="S10" value="9.153976631170636" />
+      <entry key="S30" value="10.953337718653712" />
+      <entry key="S60" value="11.463318614784207" />
+      <entry key="M2" value="11.72823284008826" />
+      <entry key="M5" value="11.890459123953482" />
+      <entry key="M10" value="11.945089576814668" />
+      <entry key="M15" value="11.96336243353541" />
+      <entry key="M30" value="11.982416193480411" />
+      <entry key="H1" value="12.01823072022449" />
+      <entry key="H2" value="12.160948784578771" />
+      <entry key="H4" value="12.404566853809259" />
+      <entry key="D1" value="12.860428236576166" />
+      <entry key="W1" value="12.97876143474161" />
+    </decayedShown>
+  </component>
+  <component name="ProjectColorInfo">{
+  &quot;associatedIndex&quot;: 3
+}</component>
+  <component name="ProjectId" id="3EdKW91jgETP0LRGjyZdbz78q58" />
+  <component name="ProjectViewState">
+    <option name="hideEmptyMiddlePackages" value="true" />
+    <option name="showLibraryContents" value="true" />
+  </component>
+  <component name="PropertiesComponent"><![CDATA[{
+  "keyToString": {
+    "ModuleVcsDetector.initialDetectionPerformed": "true",
+    "Python.fileActions.executor": "Run",
+    "Python.graphicsItems.executor": "Run",
+    "Python.gui.executor": "Run",
+    "Python.main.executor": "Run",
+    "RunOnceActivity.MCP Project settings loaded": "true",
+    "RunOnceActivity.ShowReadmeOnStart": "true",
+    "RunOnceActivity.TerminalTabsStorage.copyFrom.TerminalArrangementManager.252": "true",
+    "RunOnceActivity.git.unshallow": "true",
+    "RunOnceActivity.typescript.service.memoryLimit.init": "true",
+    "ai.playground.ignore.import.keys.banner.in.settings": "true",
+    "codeWithMe.voiceChat.enabledByDefault": "false",
+    "git-widget-placeholder": "master",
+    "last_opened_file_path": "C:/Users/Cristian/Documents/GitHub/PetriNetToolboxPy",
+    "node.js.detected.package.eslint": "true",
+    "node.js.detected.package.tslint": "true",
+    "node.js.selected.package.eslint": "(autodetect)",
+    "node.js.selected.package.tslint": "(autodetect)",
+    "nodejs_package_manager_path": "npm",
+    "python.packages.toolwindow.project.migrated.to.right.top.v2": "true",
+    "settings.editor.selected.configurable": "python.package.repositories",
+    "vue.rearranger.settings.migration": "true"
+  }
+}]]></component>
+  <component name="RunManager">
+    <configuration name="main" type="PythonConfigurationType" factoryName="Python" nameIsGenerated="true">
+      <module name="PetriNetToolboxPy" />
+      <option name="ENV_FILES" value="" />
+      <option name="INTERPRETER_OPTIONS" value="" />
+      <option name="PARENT_ENVS" value="true" />
+      <envs>
+        <env name="PYTHONUNBUFFERED" value="1" />
+      </envs>
+      <option name="SDK_HOME" value="" />
+      <option name="SDK_NAME" value="Python 3.13 (PetriNetToolboxPy)" />
+      <option name="WORKING_DIRECTORY" value="$PROJECT_DIR$" />
+      <option name="IS_MODULE_SDK" value="false" />
+      <option name="ADD_CONTENT_ROOTS" value="true" />
+      <option name="ADD_SOURCE_ROOTS" value="true" />
+      <option name="DEBUG_JUST_MY_CODE" value="false" />
+      <EXTENSION ID="PythonCoverageRunConfigurationExtension" runner="coverage.py" />
+      <option name="RUN_TOOL" value="" />
+      <option name="SCRIPT_NAME" value="$PROJECT_DIR$/main.py" />
+      <option name="PARAMETERS" value="" />
+      <option name="SHOW_COMMAND_LINE" value="false" />
+      <option name="EMULATE_TERMINAL" value="false" />
+      <option name="MODULE_MODE" value="false" />
+      <option name="REDIRECT_INPUT" value="false" />
+      <option name="INPUT_FILE" value="" />
+      <method v="2" />
+    </configuration>
+  </component>
+  <component name="SharedIndexes">
+    <attachedChunks>
+      <set>
+        <option value="bundled-js-predefined-d6986cc7102b-4abd2a77f808-JavaScript-PY-262.10968.92" />
+        <option value="bundled-python-sdk-73a66231627c-5bd6d13a2a75-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-262.10968.92" />
+      </set>
+    </attachedChunks>
+  </component>
+  <component name="TaskManager">
+    <task active="true" id="Default" summary="Default task">
+      <changelist id="03b097bc-688e-4877-a1cd-fd8f6bd6f292" name="Changes" comment="" />
+      <created>1780503035053</created>
+      <option name="number" value="Default" />
+      <option name="presentableId" value="Default" />
+      <updated>1780503035053</updated>
+      <workItem from="1780503036157" duration="45000" />
+      <workItem from="1780503383265" duration="79000" />
+      <workItem from="1780503671785" duration="24322000" />
+      <workItem from="1789070017450" duration="117000" />
+      <workItem from="1790353997781" duration="60000" />
+      <workItem from="1790354165923" duration="1195000" />
+      <workItem from="1790355800661" duration="936000" />
+      <workItem from="1790356751087" duration="1029000" />
+      <workItem from="1790357920849" duration="104000" />
+      <workItem from="1790358389846" duration="1626000" />
+      <workItem from="1790435097040" duration="542000" />
+      <workItem from="1790435663600" duration="968000" />
+      <workItem from="1790436660909" duration="2631000" />
+    </task>
+    <servers />
+  </component>
+  <component name="TypeScriptGeneratedFilesManager">
+    <option name="version" value="3" />
+  </component>
+  <component name="com.intellij.coverage.CoverageDataManagerImpl">
+    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$gui.coverage" NAME="gui Coverage Results" MODIFIED="1780518817862" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$main.coverage" NAME="main Coverage Results" MODIFIED="1790440096964" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$graphicsItems.coverage" NAME="graphicsItems Coverage Results" MODIFIED="1780504642324" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$fileActions.coverage" NAME="fileActions Coverage Results" MODIFIED="1780506964179" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+  </component>
+</project>
