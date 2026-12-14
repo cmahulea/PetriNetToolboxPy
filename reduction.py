@@ -6,6 +6,72 @@ from itertools import combinations
 from petriNet import PetriNet
 
 
+def reduction_supported(net: PetriNet) -> bool:
+    return (net.is_untimed() and not net.conflict_resolution_sets
+            and all(a.arc_type == "regular" for a in net.arcs.values()))
+
+
+# ---------------------------------------------------------------------------
+# Reduction notes: what can be transferred from the reduced net to the original
+# ---------------------------------------------------------------------------
+
+def _note(net: PetriNet, **note):
+    net.reduction_notes = list(getattr(net, "reduction_notes", [])) + [note]
+
+
+def _rename_transition_in_notes(net: PetriNet, old: str, new: str | None, fires=None,
+                                proxy=None):
+    """Keep the transition lists of earlier notes valid after a reduction.
+
+    new: equivalent transition (same firability), or None if ``old`` disappears.
+    fires: when ``old`` disappears, whether it can fire in the current net
+      (True / False / None = unknown).  Every reduction applied after an RA1
+      preserves the firability of the remaining transitions, so this answers the
+      condition of that RA1 for ``old``.
+    proxy: transitions whose firing implies that ``old`` fired (sufficient
+      condition only).
+    """
+    for note in getattr(net, "reduction_notes", []):
+        for key in ("drain", "feed"):
+            ids = note.get(key)
+            if ids is None or old not in ids:
+                continue
+            ids = [t for t in ids if t != old]
+            if new is not None:
+                if new not in ids:
+                    ids.append(new)
+            elif fires is True:
+                note[key + "_fired"] = True
+            elif fires is None and proxy:
+                note[key + "_proxy"] = sorted(set(note.get(key + "_proxy", [])) | set(proxy))
+                note[key + "_lost"] = True
+            elif fires is None:
+                note[key + "_lost"] = True
+            note[key] = ids
+
+
+def _transition_fires(net: PetriNet, transition_id: str, limit: int = 50000):
+    """True/False if ``transition_id`` can fire in some reachable marking of ``net``;
+    None if the reachability graph is unbounded or larger than ``limit``.
+
+    Only evaluated when an earlier reduction note depends on the transition."""
+    if not any(transition_id in note.get(key, [])
+               for note in getattr(net, "reduction_notes", []) for key in ("drain", "feed")):
+        return None
+    from reachabilityAnalysis import ReachabilityAnalyzer
+    notes = list(getattr(net, "reduction_notes", []))
+    try:
+        result = ReachabilityAnalyzer(net).compute(
+            max_markings_before_question=limit, ask_continue_callback=lambda n: False)
+    finally:
+        net.reduction_notes = notes
+    if transition_id in result.edge_transition_ids:
+        return True
+    if result.unbounded or not result.completed or result.stopped_by_user:
+        return None
+    return False
+
+
 def _incident_arcs(net: PetriNet, place_id: str):
     """Return every arc connected to *place_id*."""
     return [
@@ -41,8 +107,15 @@ class RA1Candidate:
 
     @property
     def preserves_reversibility(self) -> bool:
-        # Reversibility is preserved only when t -> p2 is the only input arc
-        # of p2.  Other output arcs of p2 do not alter this RA1 condition.
+        """True when t -> p2 is the only input arc of p2 (course: •q = {t}).
+
+        Even then reversibility transfers only under a condition that is
+        checked on the reduced reachability graph (see apply_ra1): the
+        original net is reversible iff the reduced net is reversible AND
+        (some output transition of p2 fires in the reduced graph, so that p2
+        can be emptied, OR p1 is never marked).  Without •q = {t}
+        reversibility cannot be transferred.
+        """
         return len(self.additional_p2_input_arc_ids) == 0
 
     def node_ids(self) -> set[str]:
@@ -64,6 +137,16 @@ class RA2Candidate:
     t2_id: str
     t1_place_arc_id: str
     place_t2_arc_id: str
+    # M0(p) when the candidate was found.  The classical RA2 rule (Silva 1993,
+    # fig. 1.16) requires M0(p) = 0.  With M0(p) > 0 the tool pre-fires t2;
+    # boundedness and liveness are then judged from the pre-fired marking,
+    # but reversibility of the reduced net does NOT imply reversibility of the
+    # original net (counterexample in tests/test_audit_2026.py).
+    initial_tokens: int = 0
+
+    @property
+    def preserves_reversibility(self) -> bool:
+        return self.initial_tokens == 0
 
     def node_ids(self) -> set[str]:
         return {self.t1_id, self.place_id, self.t2_id}
@@ -176,6 +259,12 @@ class RC2Candidate:
     transition_id: str
     place_ids: tuple[str, ...]
     construction_arc_ids: tuple[str, ...]
+    # True only for the classical RC2 case: t is a self-loop on ONE place p
+    # and another (kept) transition consumes from p.  Then a live reduced net
+    # implies that t is live in the original net.  In the generalized
+    # multi-place case t may be dead in the original net while the reduced
+    # net is live, so liveness of the reduced net is not conclusive.
+    preserves_liveness: bool = False
 
     def node_ids(self) -> set[str]:
         return {self.transition_id, *self.place_ids}
@@ -201,15 +290,15 @@ def find_ra1_candidates(net: PetriNet) -> list[RA1Candidate]:
     Conditions:
     - p1 may have several input arcs, but exactly one output arc, p1 -> t;
     - t has exactly one input and exactly one output;
-    - p1 -> t and t -> p2 are regular unit arcs;
-    - all arcs connected to the disappearing place p2 are regular unit arcs;
+    - p1 -> t and t -> p2 are regular unit arcs (internal arcs, H17);
+    - the external arcs of p1 and p2 may have any weight;
     - p1 and p2 are different places.
 
     p2 may have additional input arcs.  Such a candidate remains reducible, but
     reversibility is not preserved.  ``preferred_ra1_candidates`` implements the
     editor policy of searching reversibility-preserving candidates first.
     """
-    if not net.is_untimed():
+    if not reduction_supported(net):
         return []
 
     candidates: list[RA1Candidate] = []
@@ -259,10 +348,9 @@ def find_ra1_candidates(net: PetriNet) -> list[RA1Candidate]:
         if p2_id == p1_id:
             continue
 
-        # Global convention for all reduction rules: every arc connected to a
-        # place that disappears in the reduction has unit weight.
-        if not _unit_regular_incident_arcs(net, p2_id):
-            continue
+        # H17: the internal arcs p1 -> t -> p2 have weight 1 (checked above); the
+        # external arcs of p2 (connections with the rest of the net) may have any
+        # weight: they are kept on the fused place.
 
         additional_p2_inputs = tuple(sorted(
             arc.id
@@ -311,6 +399,25 @@ def apply_ra1(net: PetriNet, candidate: RA1Candidate) -> str:
     p1 = net.places[current.p1_id]
     p2 = net.places[current.p2_id]
 
+    # Transitions that empty q (= p2) and transitions that feed p (= p1).
+    drain = sorted(
+        arc.target for arc in net.arcs.values()
+        if arc.source == current.p2_id and arc.arc_type == "regular"
+        and arc.target != current.transition_id
+    )
+    feed = sorted(
+        arc.source for arc in net.arcs.values()
+        if arc.target == current.p1_id and arc.arc_type == "regular"
+    )
+    m0_p1 = int(p1.initial_tokens)
+    # t disappears.  If an output of p2 fires afterwards, t fired before (sufficient
+    # condition only: tokens may reach p2 and stay there).
+    _rename_transition_in_notes(net, current.transition_id, None,
+                                fires=_transition_fires(net, current.transition_id), proxy=drain)
+    _note(net, rule="RA1", place=current.p1_id, removed_place=current.p2_id,
+          transition=current.transition_id, q_only_t=current.preserves_reversibility,
+          drain=drain, feed=feed, feed_empty=not feed, m0_p=m0_p1)
+
     p1.tokens = int(p1.tokens) + int(p2.tokens)
     p1.initial_tokens = int(p1.initial_tokens) + int(p2.initial_tokens)
 
@@ -329,6 +436,17 @@ def apply_ra1(net: PetriNet, candidate: RA1Candidate) -> str:
     net.transitions.pop(current.transition_id, None)
     net.remove_conflict_resolution_sets_containing_transition(current.transition_id)
     net.places.pop(current.p2_id, None)
+    merged = {}
+    for arc in list(net.arcs.values()):
+        if current.p1_id not in (arc.source, arc.target):
+            continue
+        key = (arc.source, arc.target, arc.arc_type)
+        if key in merged:
+            kept = merged[key]
+            kept.weight += arc.weight
+            net.arcs.pop(arc.id)
+        else:
+            merged[key] = arc
 
     net.rebuild_transition_structures()
     return current.p1_id
@@ -359,14 +477,12 @@ def find_ra2_candidates(net: PetriNet) -> list[RA2Candidate]:
     tokens of p are consumed and the corresponding output tokens of t2 are
     added to the initial marking before t1 and t2 are fused.
     """
-    if not net.is_untimed():
+    if not reduction_supported(net):
         return []
 
     candidates: list[RA2Candidate] = []
 
     for place_id in sorted(net.places):
-        place = net.places[place_id]
-
         # p may contain initial tokens.  They are removed by pre-firing t2
         # when the reduction is applied.
 
@@ -413,6 +529,7 @@ def find_ra2_candidates(net: PetriNet) -> list[RA2Candidate]:
                 t2_id=t2_id,
                 t1_place_arc_id=t1_p_arc.id,
                 place_t2_arc_id=p_t2_arc.id,
+                initial_tokens=int(net.places[place_id].initial_tokens),
             )
         )
 
@@ -499,6 +616,21 @@ def apply_ra2(net: PetriNet, candidate: RA2Candidate) -> str:
     if current is None:
         raise ValueError("The selected RA2 construction is no longer reducible.")
 
+    # Boundedness of the original requires p to be bounded.  A P-semiflow
+    # covering p is a sufficient (structural) certificate.  Without it, t1 may
+    # fire repeatedly without t2 and p may grow while the reduced net is bounded.
+    try:
+        from semiflows import compute_semiflows
+        order, vectors = compute_semiflows(net, "P")
+        index = order.index(current.place_id)
+        covered = any(vector[index] > 0 for vector in vectors)
+    except Exception:
+        covered = None
+    _note(net, rule="RA2", place=current.place_id, t1=current.t1_id,
+          transition=current.t2_id, prefired=current.initial_tokens > 0,
+          covered=covered)
+    _rename_transition_in_notes(net, current.t2_id, current.t1_id)
+
     _prefire_ra2_output_transition(net, current)
 
     for arc in net.arcs.values():
@@ -522,39 +654,35 @@ def apply_ra2(net: PetriNet, candidate: RA2Candidate) -> str:
 # RB1 - redundant parallel place
 # ---------------------------------------------------------------------------
 
+def _row(net: PetriNet, place_id: str):
+    """(Pre row, Post row) of a place as sorted tuples {transition: weight}."""
+    pre, post = {}, {}
+    for arc in net.arcs.values():
+        if arc.source == place_id and arc.target in net.transitions:
+            pre[arc.target] = pre.get(arc.target, 0) + int(arc.weight)
+        elif arc.target == place_id and arc.source in net.transitions:
+            post[arc.source] = post.get(arc.source, 0) + int(arc.weight)
+    return tuple(sorted(pre.items())), tuple(sorted(post.items()))
+
+
+def _column(net: PetriNet, transition_id: str):
+    """(Pre column, Post column) of a transition as sorted tuples {place: weight}."""
+    pre, post = {}, {}
+    for arc in net.arcs.values():
+        if arc.target == transition_id and arc.source in net.places:
+            pre[arc.source] = pre.get(arc.source, 0) + int(arc.weight)
+        elif arc.source == transition_id and arc.target in net.places:
+            post[arc.target] = post.get(arc.target, 0) + int(arc.weight)
+    return tuple(sorted(pre.items())), tuple(sorted(post.items()))
+
+
 def _place_parallel_signature(net: PetriNet, place_id: str):
-    """Return (preset, postset, arc_ids) for a simple ordinary place.
-
-    A signature is returned only when each adjacent transition is connected by
-    exactly one regular unit arc.  This avoids treating parallel unit arcs as a
-    hidden arc of weight greater than one.
-    """
-    incoming = [arc for arc in net.arcs.values() if arc.target == place_id]
-    outgoing = [arc for arc in net.arcs.values() if arc.source == place_id]
-
-    if not _unit_regular_incident_arcs(net, place_id):
+    """Return (Pre row, Post row, arc_ids) of a place (H17: rows with the same weights)."""
+    if any(arc.arc_type != "regular" for arc in _incident_arcs(net, place_id)):
         return None
-
-    if any(arc.source not in net.transitions for arc in incoming):
-        return None
-    if any(arc.target not in net.transitions for arc in outgoing):
-        return None
-
-    input_transitions = [arc.source for arc in incoming]
-    output_transitions = [arc.target for arc in outgoing]
-
-    # A repeated endpoint would represent multiplicity > 1 even though each
-    # graphical arc has weight 1, so it is not an RB1 ordinary-net construction.
-    if len(set(input_transitions)) != len(input_transitions):
-        return None
-    if len(set(output_transitions)) != len(output_transitions):
-        return None
-
-    return (
-        tuple(sorted(input_transitions)),
-        tuple(sorted(output_transitions)),
-        tuple(sorted(arc.id for arc in incoming + outgoing)),
-    )
+    pre, post = _row(net, place_id)
+    arc_ids = tuple(sorted(arc.id for arc in _incident_arcs(net, place_id)))
+    return pre, post, arc_ids
 
 
 def find_rb1_candidates(net: PetriNet) -> list[RB1Candidate]:
@@ -566,7 +694,7 @@ def find_rb1_candidates(net: PetriNet) -> list[RB1Candidate]:
     selected for deletion; the place with the lower initial marking is kept.
     Equal markings are resolved deterministically by keeping the first place id.
     """
-    if not net.is_untimed():
+    if not reduction_supported(net):
         return []
 
     signatures = {}
@@ -591,6 +719,7 @@ def find_rb1_candidates(net: PetriNet) -> list[RB1Candidate]:
             continue
 
         first_tokens = int(net.places[first_id].initial_tokens)
+        # first_sig[0] / [1] are now the weighted Pre and Post rows.
         second_tokens = int(net.places[second_id].initial_tokens)
 
         if first_tokens < second_tokens:
@@ -605,8 +734,8 @@ def find_rb1_candidates(net: PetriNet) -> list[RB1Candidate]:
             RB1Candidate(
                 keep_place_id=keep_id,
                 remove_place_id=remove_id,
-                input_transition_ids=first_sig[0],
-                output_transition_ids=first_sig[1],
+                input_transition_ids=tuple(t for t, _ in first_sig[1]),
+                output_transition_ids=tuple(t for t, _ in first_sig[0]),
                 construction_arc_ids=construction_arc_ids,
             )
         )
@@ -646,37 +775,13 @@ def apply_rb1(net: PetriNet, candidate: RB1Candidate) -> tuple[str, str]:
 # ---------------------------------------------------------------------------
 
 def _transition_parallel_signature(net: PetriNet, transition_id: str):
-    """Return (preset, postset, arc_ids) for an RB2 transition.
-
-    Each adjacent place must be connected by exactly one ordinary arc of
-    weight 1.  Repeated endpoints are rejected because they would represent
-    multiplicity greater than one even if each graphical arc had weight 1.
-    """
-    incoming = [arc for arc in net.arcs.values() if arc.target == transition_id]
-    outgoing = [arc for arc in net.arcs.values() if arc.source == transition_id]
-
-    incident = incoming + outgoing
-    if any(arc.arc_type != "regular" or int(arc.weight) != 1 for arc in incident):
+    """Return (Pre column, Post column, arc_ids) of a transition (H17: same weights)."""
+    incident = [arc for arc in net.arcs.values()
+                if arc.source == transition_id or arc.target == transition_id]
+    if any(arc.arc_type != "regular" for arc in incident):
         return None
-
-    if any(arc.source not in net.places for arc in incoming):
-        return None
-    if any(arc.target not in net.places for arc in outgoing):
-        return None
-
-    input_places = [arc.source for arc in incoming]
-    output_places = [arc.target for arc in outgoing]
-
-    if len(set(input_places)) != len(input_places):
-        return None
-    if len(set(output_places)) != len(output_places):
-        return None
-
-    return (
-        tuple(sorted(input_places)),
-        tuple(sorted(output_places)),
-        tuple(sorted(arc.id for arc in incident)),
-    )
+    pre, post = _column(net, transition_id)
+    return pre, post, tuple(sorted(arc.id for arc in incident))
 
 
 def find_rb2_candidates(net: PetriNet) -> list[RB2Candidate]:
@@ -687,7 +792,7 @@ def find_rb2_candidates(net: PetriNet) -> list[RB2Candidate]:
     One transition can then be deleted.  The first transition id is retained
     deterministically.
     """
-    if not net.is_untimed():
+    if not reduction_supported(net):
         return []
 
     signatures = {}
@@ -714,8 +819,8 @@ def find_rb2_candidates(net: PetriNet) -> list[RB2Candidate]:
             RB2Candidate(
                 keep_transition_id=first_id,
                 remove_transition_id=second_id,
-                input_place_ids=first_sig[0],
-                output_place_ids=first_sig[1],
+                input_place_ids=tuple(p for p, _ in first_sig[0]),
+                output_place_ids=tuple(p for p, _ in first_sig[1]),
                 construction_arc_ids=construction_arc_ids,
             )
         )
@@ -743,6 +848,7 @@ def apply_rb2(net: PetriNet, candidate: RB2Candidate) -> tuple[str, str]:
 
     net.transitions.pop(remove_id, None)
     net.remove_conflict_resolution_sets_containing_transition(remove_id)
+    _rename_transition_in_notes(net, remove_id, current.keep_transition_id)
     net.rebuild_transition_structures()
 
     return current.keep_transition_id, remove_id
@@ -757,18 +863,15 @@ def find_rc1_candidates(net: PetriNet) -> list[RC1Candidate]:
     A place ``p`` is an RC1 candidate when:
 
     - the net is an Untimed PN;
-    - ``M0(p) >= 1``;
-    - ``p`` is connected to at least one transition;
-    - every arc incident to ``p`` is a regular unit arc;
-    - for every connected transition ``t`` there is exactly one arc ``p -> t``
-      and exactly one arc ``t -> p``;
-    - there are no other arcs incident to ``p``.
+    - ``p`` is connected to at least one transition, only through regular arcs;
+    - for every connected transition ``t``: Pre[p,t] = Post[p,t] (balanced
+      self-loop, any weight, H17);
+    - ``M0(p) >= max_t Pre[p,t]``.
 
-    Hence all transitions connected to ``p`` consume one token from ``p`` and
-    immediately return one token to ``p``.  Starting with at least one token,
-    the place never constrains the reachable markings of the remaining net.
+    The marking of ``p`` is constant and covers every weight, so the place never
+    constrains the reachable markings of the remaining net.
     """
-    if not net.is_untimed():
+    if not reduction_supported(net):
         return []
 
     candidates: list[RC1Candidate] = []
@@ -782,49 +885,18 @@ def find_rc1_candidates(net: PetriNet) -> list[RC1Candidate]:
         if not incident:
             continue
 
-        # RC1 uses only ordinary unit arcs.  This also enforces the general
-        # unit-weight convention for every arc attached to a removed place.
-        if not _unit_regular_incident_arcs(net, place_id):
+        # H17: balanced self-loops Pre[p,t] = Post[p,t] for every connected t,
+        # and a constant marking that covers every weight: M0(p) >= max Pre[p,t].
+        if any(arc.arc_type != "regular" for arc in incident):
             continue
-
-        incoming_by_transition: dict[str, str] = {}
-        outgoing_by_transition: dict[str, str] = {}
-        valid = True
-
+        pre, post = _row(net, place_id)
+        if not pre or pre != post or int(place.initial_tokens) < max(w for _, w in pre):
+            continue
+        connected_in = {t for t, _ in pre}
+        incoming_by_transition = {}
+        outgoing_by_transition = {}
         for arc in incident:
-            if arc.target == place_id:
-                transition_id = arc.source
-                if transition_id not in net.transitions:
-                    valid = False
-                    break
-                # Exactly one t -> p arc for each connected transition.
-                if transition_id in incoming_by_transition:
-                    valid = False
-                    break
-                incoming_by_transition[transition_id] = arc.id
-
-            elif arc.source == place_id:
-                transition_id = arc.target
-                if transition_id not in net.transitions:
-                    valid = False
-                    break
-                # Exactly one p -> t arc for each connected transition.
-                if transition_id in outgoing_by_transition:
-                    valid = False
-                    break
-                outgoing_by_transition[transition_id] = arc.id
-
-            else:
-                valid = False
-                break
-
-        if not valid:
-            continue
-
-        connected_in = set(incoming_by_transition)
-        connected_out = set(outgoing_by_transition)
-        if not connected_in or connected_in != connected_out:
-            continue
+            (incoming_by_transition if arc.target == place_id else outgoing_by_transition)[arc.id] = arc.id
 
         transition_ids = tuple(sorted(connected_in))
         construction_arc_ids = tuple(sorted(
@@ -882,7 +954,7 @@ def find_rc2_candidates(net: PetriNet) -> list[RC2Candidate]:
     Thus firing ``t`` consumes and returns one token in every connected place,
     leaving the marking unchanged.
     """
-    if not net.is_untimed():
+    if not reduction_supported(net):
         return []
 
     candidates: list[RC2Candidate] = []
@@ -944,11 +1016,20 @@ def find_rc2_candidates(net: PetriNet) -> list[RC2Candidate]:
             + list(outgoing_by_place.values())
         ))
 
+        preserves_liveness = len(place_ids) == 1 and any(
+            arc.arc_type == "regular"
+            and arc.source == place_ids[0]
+            and arc.target in net.transitions
+            and arc.target != transition_id
+            for arc in net.arcs.values()
+        )
+
         candidates.append(
             RC2Candidate(
                 transition_id=transition_id,
                 place_ids=place_ids,
                 construction_arc_ids=construction_arc_ids,
+                preserves_liveness=preserves_liveness,
             )
         )
 
@@ -965,10 +1046,16 @@ def apply_rc2(net: PetriNet, candidate: RC2Candidate) -> str:
     if current is None:
         raise ValueError("The selected RC2 construction is no longer reducible.")
 
+    # Firability of t must be checked on the net before its arcs are removed.
+    fires = _transition_fires(net, current.transition_id)
+
     # Detection guarantees that these are all arcs incident to the transition.
     for arc_id in current.construction_arc_ids:
         net.arcs.pop(arc_id, None)
 
+    if not current.preserves_liveness:
+        _note(net, rule="RC2", transition=current.transition_id)
+    _rename_transition_in_notes(net, current.transition_id, None, fires=fires)
     net.transitions.pop(current.transition_id, None)
     net.remove_conflict_resolution_sets_containing_transition(current.transition_id)
     net.rebuild_transition_structures()

@@ -4,6 +4,7 @@ from PySide6.QtGui import QAction
 from PySide6.QtWidgets import QMessageBox
 
 from reduction import (
+    reduction_supported,
     apply_ra1,
     apply_ra2,
     apply_rb1,
@@ -85,9 +86,9 @@ class ReductionMenuController:
             self.editor_window,
         )
         self.action_find_rc1.setToolTip(
-            "Find a marked place p connected to one or more transitions by "
-            "unit arcs in both directions. If M0(p) >= 1 and every incident "
-            "arc belongs to such a reciprocal pair, the place can be removed."
+            "Find a place p whose arcs are balanced self-loops (Pre[p,t] = Post[p,t] "
+            "for every connected t, any weight) with M0(p) >= max Pre[p,t]. "
+            "Its marking is constant and never restricts firing, so it can be removed."
         )
         self.action_find_rc1.triggered.connect(self.find_rc1)
         self.find_menu.addAction(self.action_find_rc1)
@@ -117,8 +118,10 @@ class ReductionMenuController:
         self.update_availability()
 
     def update_availability(self):
-        available = self._application_enabled and self.editor_window.net.is_untimed()
-        self.reduction_menu.setEnabled(available)
+        available = self._application_enabled and reduction_supported(self.editor_window.net)
+        self.reduction_menu.setEnabled(self._application_enabled and self.editor_window.net.is_untimed())
+        self.find_menu.setEnabled(available)
+        self.find_menu.setToolTip("Classical reductions require only regular arcs and no conflict-resolution sets.")
         self.action_find_ra1.setEnabled(available)
         self.action_find_ra2.setEnabled(available)
         self.action_find_rb1.setEnabled(available)
@@ -159,7 +162,7 @@ class ReductionMenuController:
         self.action_clear.setEnabled(True)
 
     def find_ra1(self):
-        if not self.editor_window.net.is_untimed():
+        if not reduction_supported(self.editor_window.net):
             return
 
         all_candidates = find_ra1_candidates(self.editor_window.net)
@@ -198,7 +201,11 @@ class ReductionMenuController:
             "Right-click a red element to apply RA1."
         )
         if preserving_mode:
-            message += " Reversibility is preserved."
+            message += (
+                f" Reversibility transfers only if an output transition of "
+                f"{candidate.p2_id} can fire in the reduced graph (so {candidate.p2_id} "
+                "can be emptied); Analysis > Liveness and reversibility checks it."
+            )
         else:
             message += (
                 " No reversibility-preserving RA1 construction exists; "
@@ -208,7 +215,7 @@ class ReductionMenuController:
         self.editor_window.statusBar().showMessage(message)
 
     def find_ra2(self):
-        if not self.editor_window.net.is_untimed():
+        if not reduction_supported(self.editor_window.net):
             return
 
         candidates = find_ra2_candidates(self.editor_window.net)
@@ -242,11 +249,14 @@ class ReductionMenuController:
             f"{t1.name} ({candidate.t1_id}) -> "
             f"{p.name} ({candidate.place_id}) -> "
             f"{t2.name} ({candidate.t2_id}). "
-            "Right-click a red element to apply RA2."
+            + ("" if candidate.preserves_reversibility else
+               f"M0({candidate.place_id}) > 0: t2 will be pre-fired and "
+               "reversibility is NOT preserved. ")
+            + "Right-click a red element to apply RA2."
         )
 
     def find_rb1(self):
-        if not self.editor_window.net.is_untimed():
+        if not reduction_supported(self.editor_window.net):
             return
 
         candidates = find_rb1_candidates(self.editor_window.net)
@@ -256,9 +266,9 @@ class ReductionMenuController:
                 self.editor_window,
                 "RB1 - Redundant parallel place",
                 "No construction satisfying RB1 was found in the current Petri net.\n\n"
-                "RB1 requires two places with the same input transitions and the "
-                "same output transitions. The arcs of the construction must be "
-                "regular and have unit weight.",
+                "RB1 requires two places with identical rows of Pre and Post "
+                "(same transitions and same weights, any weight). The arcs must "
+                "be regular. The place with the larger M0 is removed.",
             )
             self.editor_window.statusBar().showMessage(
                 "RB1: no reducible construction found."
@@ -280,7 +290,7 @@ class ReductionMenuController:
         )
 
     def find_rb2(self):
-        if not self.editor_window.net.is_untimed():
+        if not reduction_supported(self.editor_window.net):
             return
 
         candidates = find_rb2_candidates(self.editor_window.net)
@@ -290,9 +300,9 @@ class ReductionMenuController:
                 self.editor_window,
                 "RB2 - Redundant parallel transition",
                 "No construction satisfying RB2 was found in the current Petri net.\n\n"
-                "RB2 requires two transitions with exactly the same input places "
-                "and the same output places. All arcs of the construction must be "
-                "regular and have unit weight.",
+                "RB2 requires two transitions with identical columns of Pre and "
+                "Post (same places and same weights, any weight). All arcs must "
+                "be regular.",
             )
             self.editor_window.statusBar().showMessage(
                 "RB2: no reducible construction found."
@@ -315,7 +325,7 @@ class ReductionMenuController:
         )
 
     def find_rc1(self):
-        if not self.editor_window.net.is_untimed():
+        if not reduction_supported(self.editor_window.net):
             return
 
         candidates = find_rc1_candidates(self.editor_window.net)
@@ -325,10 +335,9 @@ class ReductionMenuController:
                 self.editor_window,
                 "RC1 - Redundant self-loop place",
                 "No construction satisfying RC1 was found in the current Petri net.\n\n"
-                "RC1 requires a place p with M0(p) >= 1, connected to one or more "
-                "transitions. For every connected transition t there must be one "
-                "arc p -> t and one arc t -> p. All arcs incident to p must be "
-                "regular and have weight 1.",
+                "RC1 requires a place p connected to one or more transitions, only "
+                "by balanced self-loops: Pre[p,t] = Post[p,t] for every connected t "
+                "(any weight), with M0(p) >= max Pre[p,t]. Arcs must be regular.",
             )
             self.editor_window.statusBar().showMessage(
                 "RC1: no reducible construction found."
@@ -353,7 +362,7 @@ class ReductionMenuController:
         )
 
     def find_rc2(self):
-        if not self.editor_window.net.is_untimed():
+        if not reduction_supported(self.editor_window.net):
             return
 
         candidates = find_rc2_candidates(self.editor_window.net)
@@ -386,7 +395,9 @@ class ReductionMenuController:
             f"RC2 candidate {next_index + 1}/{len(candidates)}: "
             f"transition {t.name} ({candidate.transition_id}) with reciprocal unit "
             f"arcs to {len(candidate.place_ids)} place(s): {place_text}. "
-            "Right-click a red element to apply RC2."
+            + ("Liveness is preserved. " if candidate.preserves_liveness
+               else "Liveness is NOT preserved (generalized RC2). ")
+            + "Right-click a red element to apply RC2."
         )
 
     # ------------------------------------------------------------
@@ -522,6 +533,11 @@ class ReductionMenuController:
                 f"{t2_name} ({t2_id}) will first be fired {initial_tokens} time(s), "
                 "consuming all tokens from the intermediate place and updating "
                 "the initial marking of its output places.\n\n"
+                "This changes the initial marking. Properties of the reduced model "
+                "must be interpreted with respect to the pre-fired marking.\n\n"
+                "Classical RA2 requires M0(p) = 0. With this pre-firing, "
+                "reversibility of the reduced net does NOT imply reversibility "
+                "of the original net: check reversibility on the original net.\n\n"
                 "After that, the intermediate place will be removed and the two "
                 "transitions will be fused.\n\nContinue?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
@@ -676,9 +692,34 @@ class ReductionMenuController:
         if candidate is None or self.active_rule != self.RULE_RC2:
             return
 
-        transition_id = candidate.transition_id
         place_ids = candidate.place_ids
 
+        if candidate.preserves_liveness:
+            rc2_text = (
+                "RC2 removes a self-loop transition that does not change the "
+                "marking. Another transition consumes from the same place, so "
+                "liveness of the reduced net implies liveness of the original "
+                "net.\n\nNote: a deadlock found in the reduced net need not "
+                "be a deadlock of the original net (the removed transition "
+                "may still be enabled there).\n\nContinue?"
+            )
+        else:
+            rc2_text = (
+                "WARNING: generalized RC2 (self-loop on several places, or no "
+                "other transition consumes from the place).\n\n"
+                "Boundedness and reversibility are preserved, but LIVENESS IS NOT: "
+                "the removed transition may be dead in the original net while "
+                "the reduced net is live. Check its liveness in the original "
+                "net.\n\nA deadlock found in the reduced net need not be a "
+                "deadlock of the original net.\n\nContinue?"
+            )
+        answer = QMessageBox.question(
+            self.editor_window, "Apply RC2", rc2_text,
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
         try:
             removed_transition_id = apply_rc2(self.editor_window.net, candidate)
         except ValueError as error:

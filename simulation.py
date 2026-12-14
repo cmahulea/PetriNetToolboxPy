@@ -4,8 +4,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from datetime import datetime
 import random
+import math
 
-from petriNet import PetriNet
+from petriNet import PetriNet, sorted_ids
 
 
 BREAKPOINT_FIRINGS = "firings"
@@ -120,10 +121,10 @@ class PetriNetSimulation:
         fired, its throughput is 0 and its mean inter-firing time is infinity.
         """
         rows = []
-        timed_net = not self.net.is_untimed()
+        timed_net = self.net.is_timed()
         total_time = float(self.simulation_time)
 
-        for transition_id in sorted(self.net.transitions.keys()):
+        for transition_id in sorted_ids(self.net.transitions.keys()):
             transition = self.net.transitions[transition_id]
             firings = self.transition_firing_counts.get(transition_id, 0)
 
@@ -156,10 +157,10 @@ class PetriNetSimulation:
     # ------------------------------------------------------------
 
     def ordered_place_ids(self) -> list[str]:
-        return sorted(self.net.places.keys())
+        return sorted_ids(self.net.places.keys())
 
     def ordered_transition_ids(self) -> list[str]:
-        return sorted(self.net.transitions.keys())
+        return sorted_ids(self.net.transitions.keys())
 
     def format_place_order(self) -> str:
         parts = []
@@ -207,7 +208,7 @@ class PetriNetSimulation:
             file.write(f"Model name: {self.log_model_name}\n")
             file.write(f"Generated at: {datetime.now().isoformat(timespec='seconds')}\n")
             file.write(f"Petri net type: {self.net.net_type}\n")
-            file.write(f"Timed model: {'no' if self.net.is_untimed() else 'yes'}\n")
+            file.write(f"Timed model: {'yes' if self.net.is_timed() else 'no'}\n")
             file.write(f"Number of places: {len(self.net.places)}\n")
             file.write(f"Number of transitions: {len(self.net.transitions)}\n")
             file.write(f"Number of arcs: {len(self.net.arcs)}\n")
@@ -233,7 +234,7 @@ class PetriNetSimulation:
 
     def format_marking(self) -> str:
         parts = []
-        for place_id in sorted(self.net.places):
+        for place_id in sorted_ids(self.net.places):
             place = self.net.places[place_id]
             parts.append(f"{place.name}({place_id})={place.tokens}")
         return ", ".join(parts)
@@ -291,7 +292,9 @@ class PetriNetSimulation:
         )
 
     def set_breakpoint_simulation_time(self, final_time: float):
-        if final_time <= 0:
+        if not self.net.is_timed():
+            raise ValueError("Simulation-time breakpoint requires a timed PN.")
+        if not math.isfinite(final_time) or final_time <= 0:
             raise ValueError("The final simulation time must be greater than 0.")
         self.breakpoint = BreakpointConfig(
             mode=BREAKPOINT_SIMULATION_TIME,
@@ -478,7 +481,7 @@ class PetriNetSimulation:
         self.place_token_ready_times = {
             place_id: [0.0] * int(place.tokens)
             for place_id, place in self.net.places.items()
-        }
+        } if self.net.is_p_timed() else {}
 
     def _sample_distribution(self, distribution: str, mean_time: float) -> float:
         mean_time = max(0.0, float(mean_time))
@@ -781,6 +784,8 @@ class PetriNetSimulation:
         the firing date when this method returns. For P-timed nets it has already
         advanced to the earliest token-availability event needed for the firing.
         """
+        if self.net.is_interpreted():
+            raise ValueError("Interpreted PN requires external inputs; use the ST controller.")
         if self.pending_transition is not None:
             return None
 

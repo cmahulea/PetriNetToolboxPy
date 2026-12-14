@@ -2,6 +2,28 @@
 
 from typing import Optional
 import json
+import math
+import re
+
+
+_NODE_ID = re.compile(r"([A-Za-z_]*)(\d+)")
+
+
+def node_sort_key(node_id: str):
+    """Natural order for node identifiers: p1, p2, ..., p9, p10 (not p1, p10, p2).
+
+    Used wherever places/transitions are listed as vector or matrix indices
+    (marking vectors, Pre/Post/C, semiflows, ST arrays), so that indices match
+    the numbering students see in the net.
+    """
+    match = _NODE_ID.fullmatch(str(node_id))
+    if match:
+        return (match.group(1), 0, int(match.group(2)), str(node_id))
+    return (str(node_id), 1, 0, str(node_id))
+
+
+def sorted_ids(ids):
+    return sorted(ids, key=node_sort_key)
 from dataclasses import dataclass, asdict, field
 
 PETRI_NET_TYPES = {
@@ -9,6 +31,7 @@ PETRI_NET_TYPES = {
     "T-timed PN",
     "T-time PN",
     "P-timed PN",
+    "Interpreted PN",
 }
 
 TIME_DISTRIBUTIONS = {
@@ -41,6 +64,7 @@ class Place:
     # Used only for P-timed PN
     time_distribution: str = "untimed"
     mean_time: float = 0.0
+    output_function: str = ""
 
 
 @dataclass
@@ -58,6 +82,7 @@ class Transition:
     # Used only for T-time PN
     min_time: float = 0.0
     max_time: Optional[float] = None  # None means infinity
+    guard: str = "TRUE"
 
 
 @dataclass
@@ -133,6 +158,8 @@ class PetriNet:
 
     def __init__(self):
         self.net_type = "Untimed PN"
+        self.input_variables: list[str] = []
+        self.output_variables: list[str] = []
 
         self.places: dict[str, Place] = {}
         self.transitions: dict[str, Transition] = {}
@@ -147,6 +174,15 @@ class PetriNet:
         self._transition_counter = 0
         self._arc_counter = 0
 
+        # Record of the reductions applied to this net, used to decide which
+        # properties of the reduced net can be transferred to the original
+        # one (see reduction.py and reachabilityAnalysis.transfer_report).
+        # It is cleared by any manual change of structure or initial marking.
+        self.reduction_notes: list[dict] = []
+
+    def invalidate_reduction_notes(self):
+        self.reduction_notes = []
+
     # ------------------------------------------------------------
     # Net type
     # ------------------------------------------------------------
@@ -159,6 +195,12 @@ class PetriNet:
 
     def is_untimed(self) -> bool:
         return self.net_type == "Untimed PN"
+
+    def is_interpreted(self) -> bool:
+        return self.net_type == "Interpreted PN"
+
+    def is_timed(self) -> bool:
+        return self.is_t_timed() or self.is_t_time() or self.is_p_timed()
 
     def is_t_timed(self) -> bool:
         return self.net_type == "T-timed PN"
@@ -188,11 +230,14 @@ class PetriNet:
         self.arcs.clear()
         self.transition_structures.clear()
         self.conflict_resolution_sets.clear()
+        self.input_variables.clear()
+        self.output_variables.clear()
 
         self._conflict_resolution_counter = 0
         self._place_counter = 0
         self._transition_counter = 0
         self._arc_counter = 0
+        self.reduction_notes = []
 
         if reset_type:
             self.net_type = "Untimed PN"
@@ -243,7 +288,7 @@ class PetriNet:
             for transition_id in transition_ids:
                 probability = float(probabilities.get(transition_id, 0.0))
 
-                if probability < 0:
+                if not math.isfinite(probability) or probability < 0:
                     raise ValueError("Probabilities must be greater than or equal to 0.")
 
                 total += probability
@@ -272,6 +317,8 @@ class PetriNet:
         transition_ids = self._unique_transition_ids(transition_ids)
 
         if resolution_type == "probability" and probabilities is None:
+            if len(transition_ids) < 2:
+                raise ValueError("A conflict-resolution set must contain at least two transitions.")
             p = 1.0 / len(transition_ids)
             probabilities = {transition_id: p for transition_id in transition_ids}
 
@@ -384,6 +431,7 @@ class PetriNet:
         if tokens < 0:
             raise ValueError("The number of tokens cannot be negative.")
 
+        self.invalidate_reduction_notes()
         self._place_counter += 1
         place_id = f"p{self._place_counter}"
 
@@ -405,6 +453,7 @@ class PetriNet:
         if orientation not in {"vertical", "horizontal"}:
             raise ValueError("Transition orientation must be 'vertical' or 'horizontal'.")
 
+        self.invalidate_reduction_notes()
         self._transition_counter += 1
         transition_id = f"t{self._transition_counter}"
 
@@ -426,6 +475,7 @@ class PetriNet:
     def add_arc(self, source: str, target: str, weight=1, arc_type="regular", control_points=None) -> str:
         self._validate_arc(source, target, weight, arc_type)
 
+        self.invalidate_reduction_notes()
         self._arc_counter += 1
         arc_id = f"a{self._arc_counter}"
 
@@ -448,6 +498,7 @@ class PetriNet:
 
     def delete_arc(self, arc_id: str):
         if arc_id in self.arcs:
+            self.invalidate_reduction_notes()
             del self.arcs[arc_id]
             self.rebuild_transition_structures()
 
@@ -455,6 +506,7 @@ class PetriNet:
         if place_id not in self.places:
             return []
 
+        self.invalidate_reduction_notes()
         incident_arcs = [
             arc_id for arc_id, arc in self.arcs.items()
             if arc.source == place_id or arc.target == place_id
@@ -474,6 +526,7 @@ class PetriNet:
         if transition_id not in self.transitions:
             return []
 
+        self.invalidate_reduction_notes()
         incident_arcs = [
             arc_id for arc_id, arc in self.arcs.items()
             if arc.source == transition_id or arc.target == transition_id
@@ -523,10 +576,6 @@ class PetriNet:
             raise ValueError("The number of tokens cannot be negative.")
 
         place = self.places[place_id]
-        place.name = name
-        place.tokens = tokens
-        place.initial_tokens = tokens
-
         if self.place_timing_allowed():
             if time_distribution is None:
                 time_distribution = place.time_distribution
@@ -542,6 +591,12 @@ class PetriNet:
             place.time_distribution = "untimed"
             place.mean_time = 0.0
 
+        if place.initial_tokens != tokens:
+            self.invalidate_reduction_notes()
+        place.name = name
+        place.tokens = tokens
+        place.initial_tokens = tokens
+
     def set_transition_properties(
         self,
         transition_id: str,
@@ -555,8 +610,6 @@ class PetriNet:
             raise ValueError(f"Unknown transition: {transition_id}")
 
         transition = self.transitions[transition_id]
-        transition.name = name
-
         if self.transition_timing_allowed():
             if time_distribution is None:
                 time_distribution = transition.time_distribution
@@ -592,6 +645,8 @@ class PetriNet:
             transition.min_time = 0.0
             transition.max_time = None
 
+        transition.name = name
+
     def set_transition_orientation(self, transition_id: str, orientation: str):
         if transition_id not in self.transitions:
             raise ValueError(f"Unknown transition: {transition_id}")
@@ -611,6 +666,8 @@ class PetriNet:
         self.places[place_id].tokens += amount
 
         if update_initial:
+            if amount:
+                self.invalidate_reduction_notes()
             self.places[place_id].initial_tokens += amount
 
     def set_tokens(self, place_id: str, tokens: int, update_initial=False):
@@ -623,6 +680,8 @@ class PetriNet:
         self.places[place_id].tokens = tokens
 
         if update_initial:
+            if self.places[place_id].initial_tokens != tokens:
+                self.invalidate_reduction_notes()
             self.places[place_id].initial_tokens = tokens
 
     def set_arc_properties(self, arc_id: str, arc_type: str, weight: int):
@@ -631,6 +690,8 @@ class PetriNet:
 
         arc = self.arcs[arc_id]
         self._validate_arc(arc.source, arc.target, weight, arc_type)
+        if (arc.arc_type, arc.weight) != (arc_type, weight):
+            self.invalidate_reduction_notes()
 
         arc.arc_type = arc_type
         arc.weight = weight
@@ -645,21 +706,21 @@ class PetriNet:
         if time_distribution not in TIME_DISTRIBUTIONS:
             raise ValueError("Invalid time distribution.")
 
-        if mean_time < 0:
+        if not math.isfinite(mean_time) or mean_time < 0:
             raise ValueError("Mean time must be greater than or equal to zero.")
 
         if time_distribution == "untimed" and mean_time != 0:
             raise ValueError("Mean time must be 0 for untimed nodes.")
 
     def _validate_time_interval(self, min_time: float, max_time: Optional[float]):
-        if min_time < 0:
+        if not math.isfinite(min_time) or min_time < 0:
             raise ValueError("Minimum firing time must be greater than or equal to 0.")
 
-        if max_time is not None and max_time <= min_time:
-            raise ValueError("Maximum firing time must be greater than minimum firing time.")
+        if max_time is not None and (not math.isfinite(max_time) or max_time < min_time):
+            raise ValueError("Maximum firing time must be greater than or equal to minimum firing time.")
 
     def _validate_arc(self, source: str, target: str, weight: int, arc_type: str):
-        if weight < 1:
+        if not isinstance(weight, int) or weight < 1:
             raise ValueError("Arc weight must be greater than or equal to 1.")
 
         if arc_type not in ARC_TYPES:
@@ -839,6 +900,8 @@ class PetriNet:
     def to_dict(self):
         return {
             "net_type": self.net_type,
+            "input_variables": self.input_variables.copy(),
+            "output_variables": self.output_variables.copy(),
             "places": [asdict(place) for place in self.places.values()],
             "transitions": [asdict(transition) for transition in self.transitions.values()],
             "arcs": [asdict(arc) for arc in self.arcs.values()],
@@ -846,6 +909,8 @@ class PetriNet:
                 asdict(conflict_set)
                 for conflict_set in self.conflict_resolution_sets.values()
             ],
+            **({"reduction_notes": json.loads(json.dumps(self.reduction_notes))}
+               if self.reduction_notes else {}),
         }
 
     @classmethod
@@ -855,6 +920,9 @@ class PetriNet:
         net_type = data.get("net_type", "Untimed PN")
         if net_type in PETRI_NET_TYPES:
             net.net_type = net_type
+
+        net.input_variables = list(data.get("input_variables", []))
+        net.output_variables = list(data.get("output_variables", []))
 
         for place_data in data.get("places", []):
             place = Place(**place_data)
@@ -866,6 +934,7 @@ class PetriNet:
 
         for arc_data in data.get("arcs", []):
             arc = Arc(**arc_data)
+            net._validate_arc(arc.source, arc.target, arc.weight, arc.arc_type)
             net.arcs[arc.id] = arc
 
         net._place_counter = cls._max_counter(net.places.keys(), "p")
@@ -877,13 +946,10 @@ class PetriNet:
         for conflict_data in data.get("conflict_resolution_sets", []):
             conflict_sets.append(ConflictResolutionSet(**conflict_data))
 
-        try:
-            net.set_conflict_resolution_sets(conflict_sets)
-        except ValueError:
-            net.conflict_resolution_sets.clear()
-            net._conflict_resolution_counter = 0
+        net.set_conflict_resolution_sets(conflict_sets)
 
         net.rebuild_transition_structures()
+        net.reduction_notes = json.loads(json.dumps(data.get("reduction_notes", [])))
 
         return net
 
@@ -950,21 +1016,21 @@ class PetriNet:
             elif arc.arc_type == "reading":
                 if source_is_place and target_is_transition:
                     structure = self.transition_structures[arc.target]
-                    structure.reading_inputs[arc.source] = (
-                            structure.reading_inputs.get(arc.source, 0) + arc.weight
+                    structure.reading_inputs[arc.source] = max(
+                            structure.reading_inputs.get(arc.source, 0), arc.weight
                     )
 
                 elif source_is_transition and target_is_place:
                     structure = self.transition_structures[arc.source]
-                    structure.reading_inputs[arc.target] = (
-                            structure.reading_inputs.get(arc.target, 0) + arc.weight
+                    structure.reading_inputs[arc.target] = max(
+                            structure.reading_inputs.get(arc.target, 0), arc.weight
                     )
 
             elif arc.arc_type == "inhibitor":
                 if source_is_place and target_is_transition:
                     structure = self.transition_structures[arc.target]
-                    structure.inhibitor_inputs[arc.source] = (
-                            structure.inhibitor_inputs.get(arc.source, 0) + arc.weight
+                    structure.inhibitor_inputs[arc.source] = min(
+                            structure.inhibitor_inputs.get(arc.source, arc.weight), arc.weight
                     )
 
     def transition_structure(self, transition_id: str) -> TransitionStructure:

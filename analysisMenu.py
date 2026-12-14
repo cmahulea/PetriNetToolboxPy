@@ -15,6 +15,8 @@ from PySide6.QtWidgets import (
     QDialogButtonBox,
 )
 
+from semiflows import semiflow_report
+
 from reachabilityAnalysis import (
     ReachabilityAnalyzer,
     analyze_liveness_and_reversibility,
@@ -130,6 +132,13 @@ class AnalysisMenuController:
             self.view_scc_graph
         )
 
+        self.action_p_semiflows = QAction("P-semiflows", self.editor_window)
+        self.action_t_semiflows = QAction("T-semiflows", self.editor_window)
+        self.action_p_semiflows.triggered.connect(lambda: self.show_semiflows("P"))
+        self.action_t_semiflows.triggered.connect(lambda: self.show_semiflows("T"))
+        self.analysis_menu.addAction(self.action_p_semiflows)
+        self.analysis_menu.addAction(self.action_t_semiflows)
+        self.analysis_menu.addSeparator()
         self.analysis_menu.addAction(self.action_reachability_graph)
         self.analysis_menu.addSeparator()
         self.analysis_menu.addAction(self.action_view_graph_pdf)
@@ -147,14 +156,7 @@ class AnalysisMenuController:
         self.update_availability()
 
     def set_enabled(self, enabled: bool):
-        """
-        Enables Analysis only when the editor is in a mode where analysis is
-        allowed *and* the current model is an Untimed PN.
-
-        Reachability graphs are marking-based and are therefore offered only
-        for untimed nets. Timed nets require a state-class graph, which is not
-        implemented yet.
-        """
+        """Structural analysis in draw mode; RG only for Untimed PN."""
         self._application_analysis_enabled = bool(enabled)
         self.update_availability()
 
@@ -168,7 +170,9 @@ class AnalysisMenuController:
         untimed = self.editor_window.net.is_untimed()
 
         available = application_enabled and untimed
-        self.analysis_menu.setEnabled(available)
+        self.analysis_menu.setEnabled(application_enabled)
+        self.action_p_semiflows.setEnabled(application_enabled)
+        self.action_t_semiflows.setEnabled(application_enabled)
         self.action_reachability_graph.setEnabled(available)
 
         if untimed:
@@ -178,8 +182,29 @@ class AnalysisMenuController:
         else:
             self.action_reachability_graph.setToolTip(
                 "Reachability graph is available only for Untimed PN. "
-                "Timed nets require a state class graph (not implemented yet)."
+                "Timed nets require a state class graph; interpreted nets require input semantics (not implemented)."
             )
+
+    def show_semiflows(self, kind):
+        try:
+            report = semiflow_report(self.editor_window.net, kind)
+        except (ValueError, RuntimeError) as error:
+            QMessageBox.warning(self.editor_window, "Semiflow analysis", str(error))
+            return
+        dialog = TextReportDialog(f"{kind}-semiflows", report, self.editor_window)
+        buttons = dialog.findChild(QDialogButtonBox)
+        save = buttons.addButton("Save report...", QDialogButtonBox.ButtonRole.ActionRole)
+        def save_report():
+            filename, _ = QFileDialog.getSaveFileName(dialog, "Save semiflows", f"{kind}_semiflows.txt", "Text files (*.txt)")
+            if filename:
+                if not filename.lower().endswith(".txt"):
+                    filename += ".txt"
+                try:
+                    Path(filename).write_text(report, encoding="utf-8")
+                except OSError as error:
+                    QMessageBox.warning(dialog, "Save error", str(error))
+        save.clicked.connect(save_report)
+        dialog.exec()
 
     def invalidate_reachability_results(self):
         """
@@ -257,7 +282,7 @@ class AnalysisMenuController:
                 "Unbounded Petri net",
                 (
                     "The Petri net is not bounded.\n\n"
-                    "A newly generated marking covers a previously discovered marking.\n"
+                    "A newly generated marking strictly covers an ancestor on a firing path.\n"
                     "Therefore, the number of reachable markings is infinite and "
                     "the reachability graph generation has been stopped."
                 ),

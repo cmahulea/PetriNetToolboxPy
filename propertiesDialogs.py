@@ -1,5 +1,7 @@
 # propertiesDialogs.py
 
+from interpreted import BooleanExpression, normalize_functions
+
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -9,6 +11,7 @@ from PySide6.QtWidgets import (
     QFormLayout,
     QLabel,
     QLineEdit,
+    QPlainTextEdit,
     QMessageBox,
     QSpinBox,
     QVBoxLayout,
@@ -103,11 +106,11 @@ class TimeIntervalMixin:
         min_time = values["min_time"]
         max_time = values["max_time"]
 
-        if max_time is not None and max_time <= min_time:
+        if max_time is not None and max_time < min_time:
             QMessageBox.warning(
                 self,
                 "Invalid time interval",
-                "Maximum firing time must be greater than minimum firing time.",
+                "Maximum firing time must be greater than or equal to minimum firing time.",
             )
             return False
 
@@ -115,13 +118,14 @@ class TimeIntervalMixin:
 
 
 class PlacePropertiesDialog(QDialog, TimePropertiesMixin):
-    def __init__(self, place, show_timing=False, parent=None):
+    def __init__(self, place, show_timing=False, parent=None, interpreted_net=None):
         super().__init__(parent)
 
         self.setWindowTitle("Place properties")
         self.setModal(True)
 
         self.show_timing = show_timing
+        self.interpreted_net = interpreted_net
 
         self.label_edit = QLineEdit(place.name)
 
@@ -135,6 +139,12 @@ class PlacePropertiesDialog(QDialog, TimePropertiesMixin):
 
         form.addRow("Label", self.label_edit)
         form.addRow("Tokens", self.tokens_spin)
+        if interpreted_net is not None:
+            self.function_edit = QPlainTextEdit(place.output_function)
+            self.function_edit.setPlaceholderText("Motor\nLamp := NOT Stop")
+            form.addRow("Output functions", self.function_edit)
+            form.addRow(QLabel("Outputs: " + (", ".join(interpreted_net.output_variables) or "none")))
+            form.addRow(QLabel("Inputs: " + (", ".join(interpreted_net.input_variables) or "none")))
 
         if self.show_timing:
             self.setup_time_controls(
@@ -150,10 +160,19 @@ class PlacePropertiesDialog(QDialog, TimePropertiesMixin):
             | QDialogButtonBox.StandardButton.Cancel
         )
 
-        buttons.accepted.connect(self.accept)
+        buttons.accepted.connect(self.on_accept)
         buttons.rejected.connect(self.reject)
 
         layout.addWidget(buttons)
+
+    def on_accept(self):
+        if self.interpreted_net is not None:
+            try:
+                normalize_functions(self.function_edit.toPlainText(), self.interpreted_net.input_variables, self.interpreted_net.output_variables)
+            except (ValueError, RecursionError) as error:
+                QMessageBox.warning(self, "Invalid output function", str(error))
+                return
+        self.accept()
 
     def values(self):
         values = {
@@ -161,6 +180,8 @@ class PlacePropertiesDialog(QDialog, TimePropertiesMixin):
             "tokens": self.tokens_spin.value(),
         }
 
+        if self.interpreted_net is not None:
+            values["output_function"] = self.function_edit.toPlainText()
         if self.show_timing:
             values.update(self.time_values())
 
@@ -175,13 +196,14 @@ class TransitionPropertiesDialog(QDialog, TimePropertiesMixin, TimeIntervalMixin
     - "time_interval": min/max firing interval
     """
 
-    def __init__(self, transition, mode="none", parent=None):
+    def __init__(self, transition, mode="none", parent=None, interpreted_net=None):
         super().__init__(parent)
 
         self.setWindowTitle("Transition properties")
         self.setModal(True)
 
         self.mode = mode
+        self.interpreted_net = interpreted_net
 
         self.label_edit = QLineEdit(transition.name)
 
@@ -189,6 +211,11 @@ class TransitionPropertiesDialog(QDialog, TimePropertiesMixin, TimeIntervalMixin
         form = QFormLayout()
 
         form.addRow("Label", self.label_edit)
+        if interpreted_net is not None:
+            self.guard_edit = QLineEdit(transition.guard)
+            form.addRow("Guard (BOOL)", self.guard_edit)
+            form.addRow(QLabel("Inputs: " + (", ".join(interpreted_net.input_variables) or "none")))
+            form.addRow(QLabel("TRUE, FALSE, NOT, AND, XOR, OR, parentheses"))
 
         if self.mode == "timed":
             self.setup_time_controls(
@@ -217,6 +244,12 @@ class TransitionPropertiesDialog(QDialog, TimePropertiesMixin, TimeIntervalMixin
         layout.addWidget(buttons)
 
     def on_accept(self):
+        if self.interpreted_net is not None:
+            try:
+                BooleanExpression(self.guard_edit.text().strip() or "TRUE", self.interpreted_net.input_variables)
+            except (ValueError, RecursionError) as error:
+                QMessageBox.warning(self, "Invalid guard", str(error))
+                return
         if self.mode == "time_interval":
             if not self.validate_time_interval():
                 return
@@ -228,6 +261,8 @@ class TransitionPropertiesDialog(QDialog, TimePropertiesMixin, TimeIntervalMixin
             "name": self.label_edit.text(),
         }
 
+        if self.interpreted_net is not None:
+            values["guard"] = self.guard_edit.text().strip() or "TRUE"
         if self.mode == "timed":
             values.update(self.time_values())
 

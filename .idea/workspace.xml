@@ -6,13 +6,6 @@
   <component name="ChangeListManager">
     <list default="true" id="03b097bc-688e-4877-a1cd-fd8f6bd6f292" name="Changes" comment="">
       <change beforePath="$PROJECT_DIR$/.idea/workspace.xml" beforeDir="false" afterPath="$PROJECT_DIR$/.idea/workspace.xml" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/analysisMenu.py" beforeDir="false" afterPath="$PROJECT_DIR$/analysisMenu.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/arcClass.py" beforeDir="false" afterPath="$PROJECT_DIR$/arcClass.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/graphicsItems.py" beforeDir="false" afterPath="$PROJECT_DIR$/graphicsItems.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/gui.py" beforeDir="false" afterPath="$PROJECT_DIR$/gui.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/reachabilityAnalysis.py" beforeDir="false" afterPath="$PROJECT_DIR$/reachabilityAnalysis.py" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/requirements.txt" beforeDir="false" afterPath="$PROJECT_DIR$/requirements.txt" afterDir="false" />
-      <change beforePath="$PROJECT_DIR$/simulationMenu.py" beforeDir="false" afterPath="$PROJECT_DIR$/simulationMenu.py" afterDir="false" />
     </list>
     <option name="SHOW_DIALOG" value="false" />
     <option name="HIGHLIGHT_CONFLICTS" value="true" />
@@ -35,12 +28,12 @@
     &quot;assignee&quot;: &quot;cmahulea&quot;
   }
 }</component>
-  <component name="GithubPullRequestsUISettings"><![CDATA[{
-  "selectedUrlAndAccountId": {
-    "url": "https://github.com/cmahulea/PetriNetToolboxPy.git",
-    "accountId": "c2335fac-699e-4787-89a0-42206995130b"
+  <component name="GithubPullRequestsUISettings">{
+  &quot;selectedUrlAndAccountId&quot;: {
+    &quot;url&quot;: &quot;https://github.com/cmahulea/PetriNetToolboxPy.git&quot;,
+    &quot;accountId&quot;: &quot;c2335fac-699e-4787-89a0-42206995130b&quot;
   }
-}]]></component>
+}</component>
   <component name="McpProjectServerCommands">
     <commands />
     <urls />
@@ -153,9 +146,9 @@
       <option name="IS_MODULE_SDK" value="false" />
       <option name="ADD_CONTENT_ROOTS" value="true" />
       <option name="ADD_SOURCE_ROOTS" value="true" />
-      <option name="DEBUG_JUST_MY_CODE" value="false" />
       <EXTENSION ID="PythonCoverageRunConfigurationExtension" runner="coverage.py" />
       <option name="RUN_TOOL" value="" />
+      <option name="RUN_AS_SCRIPT" value="" />
       <option name="SCRIPT_NAME" value="$PROJECT_DIR$/main.py" />
       <option name="PARAMETERS" value="" />
       <option name="SHOW_COMMAND_LINE" value="false" />
@@ -169,8 +162,8 @@
   <component name="SharedIndexes">
     <attachedChunks>
       <set>
-        <option value="bundled-js-predefined-d6986cc7102b-4abd2a77f808-JavaScript-PY-262.10968.92" />
-        <option value="bundled-python-sdk-73a66231627c-5bd6d13a2a75-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-262.10968.92" />
+        <option value="bundled-js-predefined-d6986cc7102b-56aff7b04f6f-JavaScript-PY-263.7307.351" />
+        <option value="bundled-python-sdk-342d7f33e45b-e0583fc556d1-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-263.7307.351" />
       </set>
     </attachedChunks>
   </component>
@@ -195,6 +188,9 @@
       <workItem from="1790435663600" duration="968000" />
       <workItem from="1790436660909" duration="2631000" />
       <workItem from="1790581170741" duration="8549000" />
+      <workItem from="1796035510703" duration="447000" />
+      <workItem from="1796036012749" duration="710000" />
+      <workItem from="1796036771712" duration="24000" />
     </task>
     <servers />
   </component>

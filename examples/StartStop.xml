@@ -1,0 +1,116 @@
+<?xml version='1.0' encoding='utf-8'?>
+<pnml xmlns="http://www.pnml.org/version-2009/grammar/pnml">
+    <net id="net1" type="http://www.pnml.org/version-2009/grammar/ptnet">
+        <toolspecific tool="PythonPetriNetEditor" version="1.0">
+            <netType>Interpreted PN</netType>
+            <inputVariables>
+                <variable>Start</variable>
+                <variable>Stop</variable>
+            </inputVariables>
+            <outputVariables>
+                <variable>Motor</variable>
+                <variable>Lamp</variable>
+            </outputVariables>
+            <conflictResolutions />
+        </toolspecific>
+        <page id="page1">
+            <place id="p1">
+                <name>
+                    <text>Idle</text>
+                </name>
+                <graphics>
+                    <position x="200" y="200" />
+                </graphics>
+                <initialMarking>
+                    <text>1</text>
+                </initialMarking>
+                <toolspecific tool="PythonPetriNetEditor" version="1.0">
+                    <timeDistribution>untimed</timeDistribution>
+                    <meanTime>0.0</meanTime>
+                    <outputFunction />
+                </toolspecific>
+            </place>
+            <place id="p2">
+                <name>
+                    <text>Running</text>
+                </name>
+                <graphics>
+                    <position x="600" y="200" />
+                </graphics>
+                <initialMarking>
+                    <text>0</text>
+                </initialMarking>
+                <toolspecific tool="PythonPetriNetEditor" version="1.0">
+                    <timeDistribution>untimed</timeDistribution>
+                    <meanTime>0.0</meanTime>
+                    <outputFunction>Motor
+Lamp</outputFunction>
+                </toolspecific>
+            </place>
+            <transition id="t1">
+                <name>
+                    <text>Start motor</text>
+                </name>
+                <graphics>
+                    <position x="400" y="200" />
+                </graphics>
+                <toolspecific tool="PythonPetriNetEditor" version="1.0">
+                    <orientation>vertical</orientation>
+                    <guard>Start AND NOT Stop</guard>
+                    <timeDistribution>untimed</timeDistribution>
+                    <meanTime>0.0</meanTime>
+                    <minTime>0.0</minTime>
+                    <maxTime>inf</maxTime>
+                </toolspecific>
+            </transition>
+            <transition id="t2">
+                <name>
+                    <text>Stop motor</text>
+                </name>
+                <graphics>
+                    <position x="400" y="400" />
+                </graphics>
+                <toolspecific tool="PythonPetriNetEditor" version="1.0">
+                    <orientation>horizontal</orientation>
+                    <guard>Stop</guard>
+                    <timeDistribution>untimed</timeDistribution>
+                    <meanTime>0.0</meanTime>
+                    <minTime>0.0</minTime>
+                    <maxTime>inf</maxTime>
+                </toolspecific>
+            </transition>
+            <arc id="a1" source="p1" target="t1">
+                <inscription>
+                    <text>1</text>
+                </inscription>
+                <toolspecific tool="PythonPetriNetEditor" version="1.0">
+                    <arcType>regular</arcType>
+                </toolspecific>
+            </arc>
+            <arc id="a2" source="t1" target="p2">
+                <inscription>
+                    <text>1</text>
+                </inscription>
+                <toolspecific tool="PythonPetriNetEditor" version="1.0">
+                    <arcType>regular</arcType>
+                </toolspecific>
+            </arc>
+            <arc id="a3" source="p2" target="t2">
+                <inscription>
+                    <text>1</text>
+                </inscription>
+                <toolspecific tool="PythonPetriNetEditor" version="1.0">
+                    <arcType>regular</arcType>
+                </toolspecific>
+            </arc>
+            <arc id="a4" source="t2" target="p1">
+                <inscription>
+                    <text>1</text>
+                </inscription>
+                <toolspecific tool="PythonPetriNetEditor" version="1.0">
+                    <arcType>regular</arcType>
+                </toolspecific>
+            </arc>
+        </page>
+    </net>
+</pnml>

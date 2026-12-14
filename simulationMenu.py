@@ -6,16 +6,6 @@ from PySide6.QtWidgets import (
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
-    QFormLayout,
-    QLabel,
-    QSpinBox,
-    QVBoxLayout,
-)
-from PySide6.QtWidgets import (
-    QComboBox,
-    QDialog,
-    QDialogButtonBox,
-    QDoubleSpinBox,
     QFileDialog,
     QFormLayout,
     QLabel,
@@ -302,7 +292,7 @@ class SimulationMenuController:
     def show_transition_firing_counts(self):
         rows = self.editor_window.simulation.transition_firing_count_rows()
         total_firings = self.editor_window.simulation.step_counter
-        timed_net = not self.editor_window.net.is_untimed()
+        timed_net = self.editor_window.net.is_timed()
         total_simulation_time = self.editor_window.simulation.simulation_time
 
         dialog = TransitionFiringCountsDialog(
@@ -383,7 +373,7 @@ class SimulationMenuController:
             self.refresh_breakpoint_actions()
 
     def edit_simulation_time_breakpoint(self):
-        if self.editor_window.net.is_untimed():
+        if not self.editor_window.net.is_timed():
             self.editor_window.reset_breakpoint_to_default()
             self.update_breakpoint_availability()
             return
@@ -426,17 +416,14 @@ class SimulationMenuController:
     def refresh_breakpoint_actions(self):
         mode = self.editor_window.simulation.breakpoint.mode
 
-        self.action_breakpoint_firings.blockSignals(True)
-        self.action_breakpoint_time.blockSignals(True)
-        self.action_breakpoint_tokens.blockSignals(True)
-
-        self.action_breakpoint_firings.setChecked(mode == BREAKPOINT_FIRINGS)
-        self.action_breakpoint_time.setChecked(mode == BREAKPOINT_SIMULATION_TIME)
-        self.action_breakpoint_tokens.setChecked(mode == BREAKPOINT_TOKENS_IN_PLACE)
-
-        self.action_breakpoint_firings.blockSignals(False)
-        self.action_breakpoint_time.blockSignals(False)
-        self.action_breakpoint_tokens.blockSignals(False)
+        actions = {BREAKPOINT_FIRINGS: self.action_breakpoint_firings,
+                   BREAKPOINT_SIMULATION_TIME: self.action_breakpoint_time,
+                   BREAKPOINT_TOKENS_IN_PLACE: self.action_breakpoint_tokens}
+        target = actions[mode]
+        target.setChecked(True)
+        for action in actions.values():
+            if action is not target and action.isChecked():
+                action.setChecked(False)
 
     def set_enabled(self, enabled: bool):
         self.simulation_menu.setEnabled(enabled)
@@ -453,7 +440,7 @@ class SimulationMenuController:
         It is disabled for:
         - Untimed PN
         """
-        simulation_time_allowed = not self.editor_window.net.is_untimed()
+        simulation_time_allowed = self.editor_window.net.is_timed()
 
         self.action_breakpoint_time.setEnabled(simulation_time_allowed)
 

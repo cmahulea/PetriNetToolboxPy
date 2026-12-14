@@ -1,2 +1,4 @@
+# Python >= 3.10 (uses X | Y type syntax and int.bit_count).
+# PDF export of graphs also needs the Graphviz system executable "dot" in PATH.
 PySide6
 graphviz

@@ -32,6 +32,7 @@ class ModelingMenuController:
             "T-timed PN",
             "T-time PN",
             "P-timed PN",
+            "Interpreted PN",
         ]:
             action = QAction(net_type, self.editor_window)
             action.setCheckable(True)
@@ -125,23 +126,18 @@ class ModelingMenuController:
             return
 
         # Prevent programmatic synchronization from invoking the menu handler.
-        self.net_type_group.blockSignals(True)
+        # Do not block QAction.changed: QActionGroup uses it internally.
+        # setChecked does not emit triggered, so no feedback loop is possible.
+        self.net_type_group.setExclusive(True)
+        target_action.setChecked(True)
         for action in self.net_type_actions.values():
-            action.blockSignals(True)
+            if action is not target_action and action.isChecked():
+                action.setChecked(False)
+        if self.net_type_group.checkedAction() is not target_action:
+            # Rebuild the group bookkeeping if a previous Qt state was stale.
+            self.net_type_group.removeAction(target_action)
+            self.net_type_group.addAction(target_action)
 
-        try:
-            self.net_type_group.setExclusive(True)
-            target_action.setChecked(True)
-
-            # Defensive cleanup. Under an exclusive QActionGroup this should
-            # already be true, but explicitly clear any stale checked state.
-            for action in self.net_type_actions.values():
-                if action is not target_action and action.isChecked():
-                    action.setChecked(False)
-        finally:
-            for action in self.net_type_actions.values():
-                action.blockSignals(False)
-            self.net_type_group.blockSignals(False)
 
     def open_conflict_resolution(self):
         dialog = ConflictResolutionDialog(self.editor_window.net, self.editor_window)

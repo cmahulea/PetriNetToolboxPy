@@ -22,7 +22,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QAction, QBrush, QPainter, QPalette, QPen
 
-from petriNet import PetriNet
+from petriNet import PetriNet, node_sort_key
 from simulation import (
     BREAKPOINT_FIRINGS,
     BREAKPOINT_SIMULATION_TIME,
@@ -580,7 +580,7 @@ class DesignMenuController:
                     transition.time_distribution,
                     transition.mean_time,
                 )
-                for transition_id, transition in sorted(net.transitions.items())
+                for transition_id, transition in sorted(net.transitions.items(), key=lambda item: node_sort_key(item[0]))
                 if transition.time_distribution != "untimed"
             ]
 
@@ -592,7 +592,7 @@ class DesignMenuController:
                     place.time_distribution,
                     place.mean_time,
                 )
-                for place_id, place in sorted(net.places.items())
+                for place_id, place in sorted(net.places.items(), key=lambda item: node_sort_key(item[0]))
                 if place.time_distribution != "untimed"
             ]
 
@@ -647,7 +647,7 @@ class DesignMenuController:
             breakpoint=self.editor_window.simulation.breakpoint,
             place_options=[
                 (place_id, place.name)
-                for place_id, place in sorted(net.places.items())
+                for place_id, place in sorted(net.places.items(), key=lambda item: node_sort_key(item[0]))
             ],
             parent=self.editor_window,
         )

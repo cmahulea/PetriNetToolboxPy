@@ -1,7 +1,6 @@
 # pnmlIO.py
 
 import xml.etree.ElementTree as ET
-from pathlib import Path
 
 from petriNet import PetriNet, Place, Transition, Arc, ConflictResolutionSet, PETRI_NET_TYPES
 
@@ -111,6 +110,10 @@ def save_pnml(net: PetriNet, filename: str):
 
     net_tool = add_toolspecific(net_element)
     add_simple_text(net_tool, "netType", net.net_type)
+    for tag, variables in [("inputVariables", net.input_variables), ("outputVariables", net.output_variables)]:
+        container = ET.SubElement(net_tool, qname(tag))
+        for name in variables:
+            add_simple_text(container, "variable", name)
 
     conflicts_el = ET.SubElement(net_tool, qname("conflictResolutions"))
 
@@ -165,6 +168,7 @@ def save_pnml(net: PetriNet, filename: str):
         ts = add_toolspecific(place_el)
         add_simple_text(ts, "timeDistribution", place.time_distribution)
         add_simple_text(ts, "meanTime", place.mean_time)
+        add_simple_text(ts, "outputFunction", place.output_function)
 
     # Transitions
     for transition in net.transitions.values():
@@ -188,6 +192,7 @@ def save_pnml(net: PetriNet, filename: str):
 
         ts = add_toolspecific(transition_el)
         add_simple_text(ts, "orientation", transition.orientation)
+        add_simple_text(ts, "guard", transition.guard)
         add_simple_text(ts, "timeDistribution", transition.time_distribution)
         add_simple_text(ts, "meanTime", transition.mean_time)
         add_simple_text(ts, "minTime", transition.min_time)
@@ -253,6 +258,10 @@ def load_pnml(filename: str) -> PetriNet:
         net_type = child_text(net_tool, "netType", default="Untimed PN")
         if net_type in PETRI_NET_TYPES:
             net.net_type = net_type
+        for tag, attribute in [("inputVariables", "input_variables"), ("outputVariables", "output_variables")]:
+            container = child(net_tool, tag)
+            if container is not None:
+                setattr(net, attribute, [v.text or "" for v in children(container, "variable")])
 
     page = child(net_el, "page")
     if page is None:
@@ -296,6 +305,7 @@ def load_pnml(filename: str) -> PetriNet:
             y=y,
             time_distribution=time_distribution,
             mean_time=mean_time,
+            output_function=child_text(ts, "outputFunction", default="") if ts is not None else "",
         )
 
     # Transitions
@@ -343,6 +353,7 @@ def load_pnml(filename: str) -> PetriNet:
             mean_time=mean_time,
             min_time=min_time,
             max_time=max_time,
+            guard=child_text(ts, "guard", default="TRUE") if ts is not None else "TRUE",
         )
 
     # Arcs
@@ -372,6 +383,7 @@ def load_pnml(filename: str) -> PetriNet:
             if len(control_points) != 2:
                 control_points = []
 
+        net._validate_arc(source, target, weight, arc_type)
         net.arcs[arc_id] = Arc(
             id=arc_id,
             source=source,
@@ -434,9 +446,8 @@ def load_pnml(filename: str) -> PetriNet:
 
     try:
         net.set_conflict_resolution_sets(conflict_sets)
-    except ValueError:
-        net.conflict_resolution_sets.clear()
-        net._conflict_resolution_counter = 0
+    except ValueError as error:
+        raise ValueError(f"Invalid conflict resolution in PNML: {error}") from error
 
     net.rebuild_transition_structures()
 

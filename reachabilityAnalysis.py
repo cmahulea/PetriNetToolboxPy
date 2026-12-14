@@ -4,6 +4,8 @@ from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from petriNet import sorted_ids
+
 
 @dataclass
 class ReachabilityResult:
@@ -30,6 +32,8 @@ class ReachabilityResult:
 
     explored_markings: int = 0
     message: str = ""
+    # Copy of net.reduction_notes when the graph was computed (see reduction.py).
+    reduction_notes: list = field(default_factory=list)
 
 
 class ReachabilityAnalyzer:
@@ -43,15 +47,15 @@ class ReachabilityAnalyzer:
     - inhibitor arcs;
     - user-defined priority conflict-resolution sets.
 
-    If a newly found marking covers an already discovered marking,
-    the net is considered unbounded and the computation stops.
+    For monotone nets, strict coverage of an ancestor along a firing path
+    is a valid unboundedness witness. No such inference for nonmonotone nets.
     """
 
     def __init__(self, net):
         self.net = net
 
-        self.place_ids = sorted(self.net.places.keys())
-        self.transition_ids = sorted(self.net.transitions.keys())
+        self.place_ids = sorted_ids(self.net.places.keys())
+        self.transition_ids = sorted_ids(self.net.transitions.keys())
 
         self.place_index = {
             place_id: index
@@ -69,6 +73,10 @@ class ReachabilityAnalyzer:
         max_markings_before_question=10000,
         ask_continue_callback=None,
     ) -> ReachabilityResult:
+        if not self.net.is_untimed():
+            raise ValueError("Classical reachability requires an Untimed PN.")
+        if max_markings_before_question < 1:
+            raise ValueError("Exploration batch size must be positive.")
         result = ReachabilityResult(
             place_ids=self.place_ids,
             transition_ids=self.transition_ids,
@@ -76,6 +84,7 @@ class ReachabilityAnalyzer:
                 transition_id: self.transition_label(transition_id)
                 for transition_id in self.transition_ids
             },
+            reduction_notes=[dict(note) for note in getattr(self.net, "reduction_notes", [])],
         )
 
         initial_marking = tuple(
@@ -88,6 +97,10 @@ class ReachabilityAnalyzer:
 
         queue = deque()
         queue.append(initial_marking)
+        parent = {initial_marking: None}
+        monotone = not self.net.conflict_resolution_sets and not any(
+            arc.arc_type == "inhibitor" for arc in self.net.arcs.values()
+        )
 
         next_label_index = 1
         next_question_limit = max_markings_before_question
@@ -105,10 +118,14 @@ class ReachabilityAnalyzer:
                 successor = self.successor_marking(current_marking, transition_id)
 
                 if successor not in result.marking_to_label:
-                    previous_covering_label = self.find_covered_previous_marking(
-                        successor,
-                        result.marking_to_label,
-                    )
+                    previous_covering_label = None
+                    if monotone:
+                        ancestor = current_marking
+                        while ancestor is not None:
+                            if self.covers_strictly(successor, ancestor):
+                                previous_covering_label = result.marking_to_label[ancestor]
+                                break
+                            ancestor = parent[ancestor]
 
                     if previous_covering_label is not None:
                         new_label = f"m{next_label_index}"
@@ -119,7 +136,7 @@ class ReachabilityAnalyzer:
                         result.unbounded_new_label = new_label
                         result.message = (
                             "The Petri net is not bounded. "
-                            "A newly generated marking covers a previously discovered marking."
+                            "A newly generated marking strictly covers an ancestor on a firing path."
                         )
 
                         return result
@@ -130,15 +147,14 @@ class ReachabilityAnalyzer:
                     result.markings[new_label] = successor
                     result.marking_to_label[successor] = new_label
                     queue.append(successor)
+                    parent[successor] = current_marking
 
                     if (
                         len(result.marking_to_label) >= next_question_limit
                         and queue
-                        and ask_continue_callback is not None
                     ):
-                        should_continue = ask_continue_callback(
-                            len(result.marking_to_label)
-                        )
+                        should_continue = (ask_continue_callback(len(result.marking_to_label))
+                                           if ask_continue_callback is not None else False)
 
                         if not should_continue:
                             result.stopped_by_user = True
@@ -270,7 +286,7 @@ class ReachabilityAnalyzer:
                     if probability <= 0.0:
                         enabled.discard(transition_id)
 
-        return sorted(enabled)
+        return sorted_ids(enabled)
 
     # ------------------------------------------------------------
     # Successor marking
@@ -296,27 +312,6 @@ class ReachabilityAnalyzer:
     # ------------------------------------------------------------
     # Boundedness test
     # ------------------------------------------------------------
-
-    def find_covered_previous_marking(
-        self,
-        new_marking: tuple[int, ...],
-        previous_markings: dict[tuple[int, ...], str],
-    ) -> str | None:
-        """
-        Returns the label of a previously discovered marking m such that:
-
-            new_marking >= m
-
-        and at least one component is strictly greater.
-
-        Following the user specification, the comparison is made against
-        all already discovered markings.
-        """
-        for previous_marking, label in previous_markings.items():
-            if self.covers_strictly(new_marking, previous_marking):
-                return label
-
-        return None
 
     @staticmethod
     def covers_strictly(
@@ -360,91 +355,52 @@ class ReachabilityPropertiesResult:
     components: list[list[str]] = field(default_factory=list)
     transition_ids_by_component: list[set[str]] = field(default_factory=list)
     missing_transition_ids_by_component: list[set[str]] = field(default_factory=list)
+    terminal_components: set[int] = field(default_factory=set)  # zero-based SCC indices
     is_live: bool = False
     is_reversible: bool = False
 
 
 def strongly_connected_components(result: ReachabilityResult) -> list[list[str]]:
-    """
-    Return the strongly connected components (SCCs) of the reachability graph.
-
-    Tarjan's algorithm is used so no additional Python dependency is required.
-    Components and marking labels are sorted deterministically for display.
-    """
-    nodes = set(result.markings.keys())
-    adjacency = {node: [] for node in nodes}
-
-    for source_label, target_label, _ in result.edges:
-        nodes.add(source_label)
-        nodes.add(target_label)
-        adjacency.setdefault(source_label, []).append(target_label)
-        adjacency.setdefault(target_label, [])
-
-    index = 0
-    indices: dict[str, int] = {}
-    lowlink: dict[str, int] = {}
-    stack: list[str] = []
-    on_stack: set[str] = set()
-    components: list[list[str]] = []
-
-    def strongconnect(node: str):
-        nonlocal index
-
-        indices[node] = index
-        lowlink[node] = index
-        index += 1
-
-        stack.append(node)
-        on_stack.add(node)
-
-        for successor in adjacency.get(node, []):
-            if successor not in indices:
-                strongconnect(successor)
-                lowlink[node] = min(lowlink[node], lowlink[successor])
-            elif successor in on_stack:
-                lowlink[node] = min(lowlink[node], indices[successor])
-
-        if lowlink[node] == indices[node]:
-            component = []
-            while True:
-                member = stack.pop()
-                on_stack.remove(member)
-                component.append(member)
-                if member == node:
-                    break
-
-            component.sort(key=marking_label_key)
-            components.append(component)
-
-    for node in sorted(nodes, key=marking_label_key):
-        if node not in indices:
-            strongconnect(node)
-
-    components.sort(
-        key=lambda component: marking_label_key(component[0]) if component else 0
-    )
-    return components
+    """Iterative Kosaraju, O(V+E), no Python recursion-depth limit."""
+    nodes = set(result.markings)
+    adj = {n: [] for n in nodes}
+    rev = {n: [] for n in nodes}
+    for u,v,_ in result.edges:
+        adj.setdefault(u, []).append(v)
+        adj.setdefault(v, [])
+        rev.setdefault(v, []).append(u)
+        rev.setdefault(u, [])
+    seen, order = set(), []
+    for root in sorted(adj, key=marking_label_key):
+        if root in seen: continue
+        seen.add(root)
+        stack = [(root, iter(adj[root]))]
+        while stack:
+            u, it = stack[-1]
+            v = next(it, None)
+            if v is None:
+                stack.pop(); order.append(u)
+            elif v not in seen:
+                seen.add(v); stack.append((v,iter(adj[v])))
+    seen, components = set(), []
+    for root in reversed(order):
+        if root in seen: continue
+        seen.add(root); todo=[root]; component=[]
+        while todo:
+            u=todo.pop(); component.append(u)
+            for v in rev[u]:
+                if v not in seen:
+                    seen.add(v); todo.append(v)
+        components.append(sorted(component,key=marking_label_key))
+    return sorted(components,key=lambda c:marking_label_key(c[0]))
 
 
 def analyze_liveness_and_reversibility(
     result: ReachabilityResult,
 ) -> ReachabilityPropertiesResult:
-    """
-    Analyze liveness and reversibility using the user-specified SCC criteria.
-
-    Liveness criterion:
-        The PN is live iff, in every SCC of the reachability graph, every
-        transition can fire.  A transition is considered able to fire in an
-        SCC when at least one RG edge labelled by that transition leaves a
-        marking belonging to that SCC.  Because every marking of an SCC can
-        reach every other marking of the same SCC, this captures the stated
-        criterion directly.
-
-    Reversibility criterion:
-        The PN is reversible iff the complete reachability graph has exactly
-        one SCC.
-
-    These conclusions require a complete finite reachability graph.
+    """A complete finite RG is live iff each terminal SCC contains every
+    transition label; reversible iff it has exactly one SCC. A nonterminal SCC
+    may reach another SCC where a missing transition can fire later.
     """
     if result.unbounded:
         raise ValueError(
@@ -471,33 +427,128 @@ def analyze_liveness_and_reversibility(
             "required for SCC property analysis. Please regenerate the RG."
         )
 
-    for component in components:
-        component_nodes = set(component)
-        fireable = {
-            transition_id
-            for (source_label, _target_label, _visible_label), transition_id
-            in zip(result.edges, result.edge_transition_ids)
-            if source_label in component_nodes
-        }
-
-        transition_ids_by_component.append(fireable)
-        missing_transition_ids_by_component.append(
-            all_transition_ids.difference(fireable)
-        )
-
-    is_live = all(
-        not missing
-        for missing in missing_transition_ids_by_component
-    )
+    owner = {node:i for i,comp in enumerate(components) for node in comp}
+    terminal = set(range(len(components)))
+    transition_ids_by_component = [set() for _ in components]
+    for (source,target,_), tid in zip(result.edges,result.edge_transition_ids):
+        i,j = owner[source], owner[target]
+        transition_ids_by_component[i].add(tid)
+        if i != j:
+            terminal.discard(i)
+    missing_transition_ids_by_component = [all_transition_ids - ts for ts in transition_ids_by_component]
+    is_live = all(not missing_transition_ids_by_component[i] for i in terminal)
     is_reversible = len(components) == 1
 
     return ReachabilityPropertiesResult(
         components=components,
         transition_ids_by_component=transition_ids_by_component,
         missing_transition_ids_by_component=missing_transition_ids_by_component,
+        terminal_components=terminal,
         is_live=is_live,
         is_reversible=is_reversible,
     )
+
+
+def transfer_report(
+    result: ReachabilityResult,
+    properties: ReachabilityPropertiesResult,
+) -> tuple[list[str], dict]:
+    """Which properties of the reduced net hold for the original net.
+
+    Uses the reductions recorded in ``result.reduction_notes`` (reduction.py).
+    Returns the report lines and a dict {"bounded", "live", "reversible"} whose
+    values are True, False or None (cannot be concluded).
+
+    Conditions checked (audit 2026-11; proofs in the audit report, verified on
+    random nets):
+    - RA1, q = removed place, p = fused place:
+        * liveness: if p has no input transition, t fires at most M0(p) times,
+          so the original net is NOT live;
+        * reversibility, •q = {t}: the original is reversible iff the reduced
+          net is reversible AND (an output transition of q fires in the reduced
+          graph, so q can be emptied, OR p is never marked);
+        * reversibility, •q != {t}: does not transfer (only "not reversible").
+    - RA2: boundedness transfers if a P-semiflow covers the removed place;
+      with pre-firing (M0(p) > 0) reversibility does not transfer.
+    - RC2 generalized: liveness does not transfer (only "not live").
+    RB1, RB2, RC1 and classical RC2 need no condition.
+    """
+    notes = result.reduction_notes
+    verdict = {"bounded": not result.unbounded and result.completed,
+               "live": properties.is_live, "reversible": properties.is_reversible}
+    if not notes:
+        return [], verdict
+    fired = set(result.edge_transition_ids)
+    lines = ["Transfer to the original net (reductions applied in this session):"]
+
+    def unknown(prop):
+        if verdict[prop] is True:
+            verdict[prop] = None
+
+    for note in notes:
+        rule = note.get("rule")
+        if rule == "RA1":
+            p, q, t = note["place"], note["removed_place"], note["transition"]
+            head = f"- RA1 ({p} + {q}, t = {t})"
+            if note.get("feed_empty"):
+                lines.append(f"{head}: {p} has no input transition, so {t} fires at most "
+                             f"M0({p}) times. The original net is NOT live.")
+                verdict["live"] = False
+            if not note.get("q_only_t"):
+                lines.append(f"{head}: {q} has other input transitions; reversibility does "
+                             "not transfer (only 'not reversible' does).")
+                unknown("reversible")
+                continue
+            drains = sorted_ids(t2 for t2 in note.get("drain", []) if t2 in fired)
+            proxies = sorted_ids(t2 for t2 in note.get("drain_proxy", []) if t2 in fired)
+            feed_fires = note.get("feed_fired") or any(t2 in fired for t2 in note.get("feed", []))
+            never_marked = (note.get("m0_p", 0) == 0 and not feed_fires
+                            and not note.get("feed_lost"))
+            if drains:
+                lines.append(f"{head}: {q} can be emptied ({', '.join(drains)} fires in "
+                             "this graph). Reversibility transfers.")
+            elif note.get("drain_fired"):
+                lines.append(f"{head}: {q} can be emptied (an output transition of {q}, "
+                             "removed by a later reduction, was checked to fire before its "
+                             "removal). Reversibility transfers.")
+            elif proxies:
+                lines.append(f"{head}: {q} can be emptied ({', '.join(proxies)} fires in this "
+                             "graph, so the output transition of {q} removed by a later RA1 "
+                             "fired). Reversibility transfers.".replace("{q}", q))
+            elif never_marked:
+                lines.append(f"{head}: {p} is never marked, so {t} never fires. "
+                             "Reversibility transfers.")
+            elif note.get("drain_lost") or note.get("feed_lost") or note.get("unknown"):
+                lines.append(f"{head}: a transition used by the reversibility condition was "
+                             "removed by a later reduction and could not be checked; check it "
+                             "on the net obtained right after RA1.")
+                unknown("reversible")
+            else:
+                lines.append(f"{head}: no output transition of {q} "
+                             f"({', '.join(note.get('drain', [])) or 'none'}) fires in this graph, "
+                             f"so tokens moved by {t} cannot leave {q}. The original net is "
+                             "NOT reversible.")
+                verdict["reversible"] = False
+        elif rule == "RA2":
+            head = f"- RA2 ({note['t1']} + {note['transition']}, place {note['place']})"
+            if note.get("covered") is not True:
+                lines.append(f"{head}: no P-semiflow covers {note['place']}; {note['t1']} may "
+                             f"fire repeatedly without {note['transition']}, so boundedness "
+                             "does not transfer.")
+                unknown("bounded")
+            if note.get("prefired"):
+                lines.append(f"{head}: {note['transition']} was pre-fired (initial tokens in "
+                             f"{note['place']}); reversibility does not transfer.")
+                unknown("reversible")
+        elif rule == "RC2":
+            lines.append(f"- RC2 generalized (removed {note['transition']}): liveness does not "
+                         "transfer (only 'not live' does).")
+            unknown("live")
+    text = {True: "YES", False: "NO", None: "cannot be concluded (check the original net)"}
+    lines.append(f"Original net bounded: {text[verdict['bounded']]}")
+    lines.append(f"Original net live: {text[verdict['live']]}")
+    lines.append(f"Original net reversible: {text[verdict['reversible']]}")
+    return lines, verdict
 
 
 def reachability_properties_text(
@@ -516,13 +567,19 @@ def reachability_properties_text(
 
     lines.append(f"Reachable markings: {len(result.markings)}")
     lines.append(f"Strongly connected components: {len(properties.components)}")
-    lines.append(f"Live: {'YES' if properties.is_live else 'NO'}")
-    lines.append(f"Reversible: {'YES' if properties.is_reversible else 'NO'}")
+    suffix = " (this reduced net)" if result.reduction_notes else ""
+    lines.append(f"Live{suffix}: {'YES' if properties.is_live else 'NO'}")
+    lines.append(f"Reversible{suffix}: {'YES' if properties.is_reversible else 'NO'}")
     lines.append("")
+
+    transfer_lines, _ = transfer_report(result, properties)
+    if transfer_lines:
+        lines += transfer_lines
+        lines.append("")
 
     lines.append("Criteria used:")
     lines.append(
-        "- Live iff every transition can fire in every strongly connected component."
+        "- Live iff every transition can fire in every TERMINAL strongly connected component."
     )
     lines.append(
         "- Reversible iff the reachability graph consists of one strongly connected component."
@@ -530,8 +587,8 @@ def reachability_properties_text(
     lines.append("")
 
     for index, component in enumerate(properties.components, start=1):
-        fireable = sorted(properties.transition_ids_by_component[index - 1])
-        missing = sorted(properties.missing_transition_ids_by_component[index - 1])
+        fireable = sorted_ids(properties.transition_ids_by_component[index - 1])
+        missing = sorted_ids(properties.missing_transition_ids_by_component[index - 1])
 
         def display_transition(transition_id: str) -> str:
             label = result.transition_labels.get(transition_id, transition_id)
@@ -539,7 +596,7 @@ def reachability_properties_text(
                 return transition_id
             return f"{label} ({transition_id})"
 
-        lines.append(f"SCC {index}")
+        lines.append(f"SCC {index} ({'terminal' if index-1 in properties.terminal_components else 'nonterminal'})")
         lines.append("-" * (4 + len(str(index))))
         lines.append("Markings: " + ", ".join(component))
         lines.append(
@@ -550,7 +607,7 @@ def reachability_properties_text(
             )
         )
         lines.append(
-            "Missing transitions: "
+            "Missing locally (decisive only in terminal SCCs): "
             + (
                 ", ".join(display_transition(t) for t in missing)
                 if missing else "none"
@@ -655,7 +712,7 @@ def save_scc_graph_pdf(
 
     for index, component in enumerate(properties.components, start=1):
         color = cluster_colors[(index - 1) % len(cluster_colors)]
-        missing = sorted(properties.missing_transition_ids_by_component[index - 1])
+        missing = sorted_ids(properties.missing_transition_ids_by_component[index - 1])
         missing_display = []
         for transition_id in missing:
             label = result.transition_labels.get(transition_id, transition_id)
@@ -666,9 +723,8 @@ def save_scc_graph_pdf(
         with dot.subgraph(name=f"cluster_scc_{index}") as subgraph:
             subgraph.attr(
                 label=(
-                    f"SCC {index}"
-                    if not missing_display
-                    else f"SCC {index}  |  missing: {', '.join(missing_display)}"
+                    f"SCC {index} ({'terminal' if index-1 in properties.terminal_components else 'nonterminal'})"
+                    + (f" | locally missing: {', '.join(missing_display)}" if missing_display else "")
                 ),
                 color=color,
                 penwidth="2",
@@ -763,7 +819,7 @@ def save_marking_list_txt(result: ReachabilityResult, txt_path: str, net_name: s
             file.write("\nUNBOUNDEDNESS DETECTED:\n")
             file.write(
                 f"A newly generated marking {result.unbounded_new_label} "
-                f"covers the previous marking {result.unbounded_previous_label}.\n"
+                f"strictly covers ancestor {result.unbounded_previous_label}.\n"
             )
 
 

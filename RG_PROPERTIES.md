@@ -1,17 +1,10 @@
 # Reachability-graph properties
 
-For a complete finite reachability graph of an **Untimed PN**, the Analysis menu now provides **Liveness and reversibility (SCCs)**.
+A complete finite reachability graph is available only for Untimed PN.
 
-The implementation uses the requested criteria:
+- Live iff every transition labels an arc in every **terminal** SCC (a component with no outgoing edge to another component). Nonterminal SCCs can reach terminal ones; missing labels in a nonterminal SCC do not by themselves imply non-liveness.
+- Reversible iff the RG has exactly one SCC, since every discovered marking is reachable from the initial marking.
 
-- **Live** iff every transition can fire in every strongly connected component (SCC) of the reachability graph.
-- **Reversible** iff the reachability graph contains exactly one SCC.
+The SCC implementation uses iterative Kosaraju, avoiding recursion limits. Reports and Graphviz clusters distinguish terminal and nonterminal SCCs. Properties are not concluded from a partial RG.
 
-A transition is considered able to fire in an SCC if at least one reachability-graph edge corresponding to that transition leaves a marking belonging to the SCC. Since all markings in an SCC are mutually reachable, this implements the stated criterion.
-
-The analysis generates:
-
-- a text report listing SCCs, fireable transitions, and missing transitions;
-- a PDF of the reachability graph with SCCs drawn as Graphviz clusters.
-
-The property analysis is enabled only after a complete finite reachability graph has been generated. It is disabled for partial graphs and for timed Petri nets.
+Unboundedness is inferred only for monotone nets (regular/reading arcs, no conflict-resolution sets or inhibitors) when a newly discovered marking strictly covers an ancestor on its discovery path. A mere comparison with an unrelated reachable marking is insufficient. For other nets, finite exploration can prove boundedness if it completes, but the monotonicity shortcut is disabled. A stopped partial exploration is not an unboundedness proof.

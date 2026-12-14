@@ -1,6 +1,8 @@
 # conflictResolutionDialog.py
 
 from PySide6.QtCore import Qt
+
+from petriNet import sorted_ids
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -20,7 +22,6 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from petriNet import ConflictResolutionSet
 
 
 class ConflictResolutionDialog(QDialog):
@@ -136,7 +137,7 @@ class ConflictResolutionDialog(QDialog):
     def populate_transition_table(self):
         self.transition_table.setRowCount(len(self.net.transitions))
 
-        for row, transition_id in enumerate(sorted(self.net.transitions.keys())):
+        for row, transition_id in enumerate(sorted_ids(self.net.transitions.keys())):
             transition = self.net.transitions[transition_id]
 
             use_item = QTableWidgetItem()

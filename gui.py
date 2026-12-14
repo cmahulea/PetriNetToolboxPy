@@ -18,6 +18,7 @@ from arcClass import ArcItem
 from fileActions import FileMenuController
 from graphicsItems import PlaceItem, TransitionItem, PLACE_RADIUS, PLACE_DIAMETER
 from modelingMenu import ModelingMenuController
+from interpretationMenu import InterpretationMenuController
 from petriNet import PetriNet
 from propertiesDialogs import (
     ArcPropertiesDialog,
@@ -25,7 +26,6 @@ from propertiesDialogs import (
     TransitionPropertiesDialog,
 )
 from simulation import (
-    BREAKPOINT_FIRINGS,
     BREAKPOINT_SIMULATION_TIME,
     BREAKPOINT_TOKENS_IN_PLACE,
     PetriNetSimulation,
@@ -312,6 +312,20 @@ class PetriNetScene(QGraphicsScene):
 
             self.arc_items[arc_id] = arc_item
             self.addItem(arc_item)
+        self.refresh_interpretation_annotations()
+
+    def refresh_interpretation_annotations(self):
+        interpreted = self.net.is_interpreted()
+        for pid,item in self.place_items.items():
+            model = self.net.places[pid]
+            extra = model.output_function.strip() if interpreted else ""
+            item.label.setText(model.name + ("\n" + extra if extra else ""))
+            item.setToolTip(extra)
+        for tid,item in self.transition_items.items():
+            model = self.net.transitions[tid]
+            extra = model.guard.strip() if interpreted else ""
+            item.label.setText(model.name + ("\n[" + extra + "]" if extra else ""))
+            item.setToolTip(extra)
 
     def node_item_at(self, scene_pos):
         item = self.item_at(scene_pos)
@@ -531,6 +545,7 @@ class PetriNetScene(QGraphicsScene):
 
         self.transition_items[transition_id] = item
         self.addItem(item)
+        self.refresh_interpretation_annotations()
 
         if self.editor_window is not None:
             self.editor_window.mark_dirty()
@@ -691,9 +706,7 @@ class PetriNetScene(QGraphicsScene):
                 waiting_tokens = self.editor_window.simulation.waiting_tokens_in_place(
                     place_id
                 )
-                frozen_token_present = (
-                    self.editor_window.simulation.has_frozen_token_in_place(place_id)
-                )
+                frozen_token_present = waiting_tokens > 0
 
             place_item.set_p_timed_visual_state(
                 active=p_timed_simulation,
@@ -852,6 +865,7 @@ class PetriNetEditor(QMainWindow):
         self.design_menu_controller = DesignMenuController(self)
         self.reduction_menu_controller = ReductionMenuController(self)
         self.analysis_menu_controller = AnalysisMenuController(self)
+        self.interpretation_menu_controller = InterpretationMenuController(self)
         self.simulation_menu_controller.update_breakpoint_availability()
 
         self.create_toolbar()
@@ -894,6 +908,7 @@ class PetriNetEditor(QMainWindow):
         """
         if hasattr(self, "reduction_menu_controller"):
             self.reduction_menu_controller.clear_active_candidate()
+            self.reduction_menu_controller.update_availability()
 
         if not self.is_dirty:
             self.is_dirty = True
@@ -1013,6 +1028,7 @@ class PetriNetEditor(QMainWindow):
         dialog = PlacePropertiesDialog(
             place,
             show_timing=self.net.place_timing_allowed(),
+            interpreted_net=self.net if self.net.is_interpreted() else None,
             parent=self,
         )
 
@@ -1031,11 +1047,14 @@ class PetriNetEditor(QMainWindow):
                 QMessageBox.warning(self, "Invalid properties", str(error))
                 return
 
+            if "output_function" in values:
+                place.output_function = values["output_function"]
             updated_place = self.net.places[place.id]
 
             place_item.set_label(updated_place.name)
             place_item.set_tokens(updated_place.tokens)
-        self.mark_dirty()
+            self.scene.refresh_interpretation_annotations()
+            self.mark_dirty()
 
     def edit_transition_properties(self, transition_item: TransitionItem):
         transition = self.net.transitions[transition_item.node_id]
@@ -1050,6 +1069,7 @@ class PetriNetEditor(QMainWindow):
         dialog = TransitionPropertiesDialog(
             transition,
             mode=mode,
+            interpreted_net=self.net if self.net.is_interpreted() else None,
             parent=self,
         )
 
@@ -1069,9 +1089,12 @@ class PetriNetEditor(QMainWindow):
                 QMessageBox.warning(self, "Invalid properties", str(error))
                 return
 
+            if "guard" in values:
+                transition.guard = values["guard"]
             updated_transition = self.net.transitions[transition.id]
             transition_item.set_label(updated_transition.name)
-        self.mark_dirty()
+            self.scene.refresh_interpretation_annotations()
+            self.mark_dirty()
 
     def edit_arc_properties(self, arc_item: ArcItem):
         arc = self.net.arcs[arc_item.arc_id]
@@ -1104,7 +1127,7 @@ class PetriNetEditor(QMainWindow):
 
             arc_item.set_arc_type(updated_arc.arc_type)
             arc_item.set_weight(updated_arc.weight)
-        self.mark_dirty()
+            self.mark_dirty()
 
     # ------------------------------------------------------------
     # Toolbar
@@ -1228,6 +1251,9 @@ class PetriNetEditor(QMainWindow):
             self.set_application_mode(ApplicationMode.DRAW)
 
     def set_application_mode(self, mode):
+        if mode == ApplicationMode.SIMULATION and self.net.is_interpreted():
+            self.interpretation_menu_controller.simulate_interpreted()
+            return
         previous_mode = self.application_mode
         self.application_mode = mode
 
@@ -1297,6 +1323,14 @@ class PetriNetEditor(QMainWindow):
             if hasattr(self, "reduction_menu_controller"):
                 self.reduction_menu_controller.set_enabled(False)
 
+        self.action_switch_mode.setEnabled(True)
+        if self.net.is_interpreted():
+            self.action_switch_mode.setText("Interactive Simulation")
+        elif self.application_mode == ApplicationMode.DRAW:
+            self.action_switch_mode.setText("Switch to Simulation")
+        self.simulation_menu_controller.set_enabled(not self.net.is_interpreted())
+        self.interpretation_menu_controller.update_availability()
+        self.scene.refresh_interpretation_annotations()
         self.update_switch_button_style()
 
     def show_successful_simulation_end(self):
@@ -1537,9 +1571,13 @@ class PetriNetEditor(QMainWindow):
 
         if fired is None:
             self.stop_run()
+            self.scene.update_tokens_from_net()
             self.update_simulation_status()
             self.set_simulation_status_visible(True)
-            self.show_no_enabled_transition_end()
+            if self.simulation.breakpoint_reached():
+                self.show_successful_simulation_end()
+            else:
+                self.show_no_enabled_transition_end()
             return
 
         self.scene.update_tokens_from_net()
@@ -1693,7 +1731,7 @@ class PetriNetEditor(QMainWindow):
         # If the model becomes untimed and the active breakpoint is simulation time,
         # reset automatically to the default firing-based breakpoint.
         if (
-                self.net.is_untimed()
+                not self.net.is_timed()
                 and self.simulation.breakpoint.mode == BREAKPOINT_SIMULATION_TIME
         ):
             self.simulation.reset_breakpoint_to_default()
@@ -1710,6 +1748,14 @@ class PetriNetEditor(QMainWindow):
         if hasattr(self, "reduction_menu_controller"):
             self.reduction_menu_controller.update_availability()
 
+        self.action_switch_mode.setEnabled(True)
+        if self.net.is_interpreted():
+            self.action_switch_mode.setText("Interactive Simulation")
+        elif self.application_mode == ApplicationMode.DRAW:
+            self.action_switch_mode.setText("Switch to Simulation")
+        self.simulation_menu_controller.set_enabled(not self.net.is_interpreted())
+        self.interpretation_menu_controller.update_availability()
+        self.scene.refresh_interpretation_annotations()
         self.statusBar().showMessage(
             f"Petri net type: {net_type}. {self.simulation.breakpoint_description()}"
         )
@@ -1813,23 +1859,6 @@ class PetriNetEditor(QMainWindow):
     # Window title and dirty state
     # ------------------------------------------------------------
 
-    def update_window_title(self):
-        suffix = "*" if self.is_dirty else ""
-        self.setWindowTitle(f"{self.current_file_name}{suffix}")
-
-    def mark_dirty(self):
-        """
-        Marks the model as modified and invalidates analysis results.
-        """
-        if hasattr(self, "reduction_menu_controller"):
-            self.reduction_menu_controller.clear_active_candidate()
-
-        if not self.is_dirty:
-            self.is_dirty = True
-            self.update_window_title()
-
-        self.invalidate_reachability_results()
-
     def ask_save_if_dirty(self) -> bool:
         """
         Returns True if the operation can continue.
@@ -1902,11 +1931,14 @@ class PetriNetEditor(QMainWindow):
         if not filename.lower().endswith((".pnml", ".xml")):
             filename += ".pnml"
 
+        old_path, old_name = self.current_file_path, self.current_file_name
         self.current_file_path = filename
         self.current_file_name = os.path.basename(filename)
-
-
-        return self.save_file()
+        if self.save_file():
+            return True
+        self.current_file_path, self.current_file_name = old_path, old_name
+        self.update_window_title()
+        return False
 
     def open_file(self):
         if not self.ask_save_if_dirty():
