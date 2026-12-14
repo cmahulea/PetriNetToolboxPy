@@ -40,23 +40,23 @@
   </component>
   <component name="NextEditCompletionFeaturesState">
     <decayedCancelled>
-      <entry key="MS100" value="1.0131390065600052" />
-      <entry key="MS500" value="1.4507098866458201" />
-      <entry key="S2" value="3.991329924736881" />
-      <entry key="S5" value="7.3274935880675685" />
-      <entry key="S10" value="9.305753505277599" />
-      <entry key="S30" value="11.0074965707903" />
-      <entry key="S60" value="11.490871380082703" />
-      <entry key="M2" value="11.742129739715987" />
-      <entry key="M5" value="11.896047092429864" />
-      <entry key="M10" value="11.947888453091712" />
-      <entry key="M15" value="11.965229440001828" />
-      <entry key="M30" value="11.983350273392736" />
-      <entry key="H1" value="12.018698460951043" />
-      <entry key="H2" value="12.161184151833858" />
-      <entry key="H4" value="12.404685823746645" />
-      <entry key="D1" value="12.860448466683811" />
-      <entry key="W1" value="12.978764339662712" />
+      <entry key="MS100" value="1.1856148963252446" />
+      <entry key="MS500" value="2.5179561917420417" />
+      <entry key="S2" value="4.479516593558741" />
+      <entry key="S5" value="6.876303787089745" />
+      <entry key="S10" value="9.532158711059875" />
+      <entry key="S30" value="13.691348389066116" />
+      <entry key="S60" value="16.56036137066138" />
+      <entry key="M2" value="21.610640859140187" />
+      <entry key="M5" value="31.770556594139872" />
+      <entry key="M10" value="38.669495173639305" />
+      <entry key="M15" value="41.655591669168686" />
+      <entry key="M30" value="45.07698341238397" />
+      <entry key="H1" value="46.996025464245946" />
+      <entry key="H2" value="48.12716934744928" />
+      <entry key="H4" value="48.878648888476" />
+      <entry key="D1" value="49.77070395702388" />
+      <entry key="W1" value="49.96587436241145" />
     </decayedCancelled>
     <decayedSelected>
       <entry key="MS100" value="0.0" />
@@ -78,23 +78,23 @@
       <entry key="W1" value="0.0" />
     </decayedSelected>
     <decayedShown>
-      <entry key="MS100" value="0.08246925939416397" />
-      <entry key="MS500" value="0.664295668492611" />
-      <entry key="S2" value="3.4684760960900554" />
-      <entry key="S5" value="7.052484379646443" />
-      <entry key="S10" value="9.153976631170636" />
-      <entry key="S30" value="10.953337718653712" />
-      <entry key="S60" value="11.463318614784207" />
-      <entry key="M2" value="11.72823284008826" />
-      <entry key="M5" value="11.890459123953482" />
-      <entry key="M10" value="11.945089576814668" />
-      <entry key="M15" value="11.96336243353541" />
-      <entry key="M30" value="11.982416193480411" />
-      <entry key="H1" value="12.01823072022449" />
-      <entry key="H2" value="12.160948784578771" />
-      <entry key="H4" value="12.404566853809259" />
-      <entry key="D1" value="12.860428236576166" />
-      <entry key="W1" value="12.97876143474161" />
+      <entry key="MS100" value="1.1454199019867444" />
+      <entry key="MS500" value="2.5016930868777374" />
+      <entry key="S2" value="4.472528051741616" />
+      <entry key="S5" value="6.872064079462051" />
+      <entry key="S10" value="9.52924520773349" />
+      <entry key="S30" value="13.689959631554766" />
+      <entry key="S60" value="16.559241379415713" />
+      <entry key="M2" value="21.608684172236426" />
+      <entry key="M5" value="31.76800411111295" />
+      <entry key="M10" value="38.66753590524372" />
+      <entry key="M15" value="41.65408149199506" />
+      <entry key="M30" value="45.076109578179654" />
+      <entry key="H1" value="46.995554787165034" />
+      <entry key="H2" value="48.12692379588494" />
+      <entry key="H4" value="48.87852258076283" />
+      <entry key="D1" value="49.77068218109774" />
+      <entry key="W1" value="49.965871228498976" />
     </decayedShown>
   </component>
   <component name="ProjectColorInfo">{
@@ -162,8 +162,8 @@
   <component name="SharedIndexes">
     <attachedChunks>
       <set>
-        <option value="bundled-js-predefined-d6986cc7102b-56aff7b04f6f-JavaScript-PY-263.7307.351" />
-        <option value="bundled-python-sdk-342d7f33e45b-e0583fc556d1-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-263.7307.351" />
+        <option value="bundled-js-predefined-d6986cc7102b-9f26556bf277-JavaScript-PY-263.8311.194" />
+        <option value="bundled-python-sdk-bd0420dd69d0-f23a76ab2c22-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-263.8311.194" />
       </set>
     </attachedChunks>
   </component>
@@ -191,6 +191,8 @@
       <workItem from="1796035510703" duration="447000" />
       <workItem from="1796036012749" duration="710000" />
       <workItem from="1796036771712" duration="24000" />
+      <workItem from="1797252483143" duration="41000" />
+      <workItem from="1797252560710" duration="2840000" />
     </task>
     <servers />
   </component>
@@ -198,9 +200,9 @@
     <option name="version" value="3" />
   </component>
   <component name="com.intellij.coverage.CoverageDataManagerImpl">
-    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$gui.coverage" NAME="gui Coverage Results" MODIFIED="1780518817862" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
-    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$main.coverage" NAME="main Coverage Results" MODIFIED="1790603685609" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
-    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$graphicsItems.coverage" NAME="graphicsItems Coverage Results" MODIFIED="1780504642324" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$main.coverage" NAME="main Coverage Results" MODIFIED="1797252579339" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
     <SUITE FILE_PATH="coverage/PetriNetToolboxPy$fileActions.coverage" NAME="fileActions Coverage Results" MODIFIED="1780506964179" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$gui.coverage" NAME="gui Coverage Results" MODIFIED="1780518817862" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
+    <SUITE FILE_PATH="coverage/PetriNetToolboxPy$graphicsItems.coverage" NAME="graphicsItems Coverage Results" MODIFIED="1780504642324" SOURCE_PROVIDER="com.intellij.coverage.DefaultCoverageFileProvider" RUNNER="coverage.py" COVERAGE_BY_TEST_ENABLED="false" COVERAGE_TRACING_ENABLED="false" WORKING_DIRECTORY="$PROJECT_DIR$" />
   </component>
 </project>
