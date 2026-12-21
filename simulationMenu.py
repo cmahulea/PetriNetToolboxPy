@@ -32,7 +32,7 @@ class SimulationDelayDialog(QDialog):
         self.delay_spin = QDoubleSpinBox()
         self.delay_spin.setMinimum(0.0)
         self.delay_spin.setMaximum(3600.0)
-        self.delay_spin.setDecimals(3)
+        self.delay_spin.setDecimals(2)
         self.delay_spin.setSingleStep(0.1)
         self.delay_spin.setSuffix(" s")
         self.delay_spin.setValue(current_delay_seconds)
@@ -132,9 +132,9 @@ class SimulationTimeBreakpointDialog(QDialog):
         self.setModal(True)
 
         self.time_spin = QDoubleSpinBox()
-        self.time_spin.setMinimum(0.000001)
+        self.time_spin.setMinimum(0.01)
         self.time_spin.setMaximum(1_000_000_000.0)
-        self.time_spin.setDecimals(6)
+        self.time_spin.setDecimals(2)
         self.time_spin.setSingleStep(1.0)
         self.time_spin.setValue(current_value)
 

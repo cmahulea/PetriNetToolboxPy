@@ -27,6 +27,41 @@ def cycle(kind='Untimed PN'):
     n.add_arc(a,x); n.add_arc(x,b); n.add_arc(b,y); n.add_arc(y,a)
     return n,a,b,x,y
 
+class LabelPersistenceTests(unittest.TestCase):
+    def test_pnml_roundtrip_edited_names_offsets_and_visibility(self):
+        n=PetriNet(); p=n.add_place(); t=n.add_transition()
+        n.set_place_properties(p,"Depósito & salida <1>",0)
+        n.set_transition_properties(t,"Arranque")
+        n.places[p].label_position=(12.5,-20.25)
+        n.transitions[t].label_position=(-45.0,65.75)
+        n.transitions[t].label_visible=False
+        with tempfile.TemporaryDirectory() as d:
+            file=Path(d)/"labels.pnml"
+            save_pnml(n,file); loaded=load_pnml(file)
+            self.assertEqual(loaded.places[p].name,"Depósito & salida <1>")
+            self.assertEqual(loaded.transitions[t].name,"Arranque")
+            self.assertEqual(loaded.places[p].label_position,(12.5,-20.25))
+            self.assertEqual(loaded.transitions[t].label_position,(-45.0,65.75))
+            self.assertTrue(loaded.places[p].label_visible)
+            self.assertFalse(loaded.transitions[t].label_visible)
+            loaded.set_place_properties(p,"",0)
+            loaded.set_transition_properties(t,"")
+            save_pnml(loaded,file); loaded=load_pnml(file)
+            self.assertEqual(loaded.places[p].name,"")
+            self.assertEqual(loaded.transitions[t].name,"")
+
+    def test_old_pnml_without_name_offset_uses_defaults(self):
+        xml='<pnml><net><page><place id="p1"/><transition id="t1"><name><text>Old</text></name></transition></page></net></pnml>'
+        with tempfile.TemporaryDirectory() as d:
+            file=Path(d)/"legacy.xml"; file.write_text(xml)
+            net=load_pnml(file)
+        self.assertEqual(net.places["p1"].name,"p1")
+        self.assertEqual(net.transitions["t1"].name,"Old")
+        for model in (net.places["p1"],net.transitions["t1"]):
+            self.assertIsNone(model.label_position)
+            self.assertTrue(model.label_visible)
+
+
 class SemiflowTests(unittest.TestCase):
     def test_tel_p(self):
         expected={(1,1,1,0,0,0,1,1,0,0),(1,0,0,0,1,0,1,0,1,0),
@@ -80,7 +115,9 @@ class ReachabilityTests(unittest.TestCase):
         self.assertFalse(r.completed); self.assertRaises(ValueError,analyze_liveness_and_reversibility,r)
     def test_graphviz(self):
         import shutil
-        if not shutil.which('dot'): self.skipTest('Graphviz dot not installed')
+        import importlib.util
+        if not shutil.which('dot') or not importlib.util.find_spec('graphviz'):
+            self.skipTest('Graphviz executable or Python package not installed')
         n,*_=cycle(); r=ReachabilityAnalyzer(n).compute(); p=analyze_liveness_and_reversibility(r)
         with tempfile.TemporaryDirectory() as d:
             for f,call in [('rg.pdf',lambda f:save_reachability_graph_pdf(r,f)),('scc.pdf',lambda f:save_scc_graph_pdf(r,p,f))]:
@@ -116,9 +153,21 @@ class ReductionTests(unittest.TestCase):
     def test_ra1(self):
         n=PetriNet(); a=n.add_place(tokens=2); b=n.add_place(tokens=3); t=n.add_transition(); u=n.add_transition(); n.add_arc(a,t); n.add_arc(t,b); n.add_arc(b,u)
         c=preferred_ra1_candidates(n)[0]; self.assertTrue(c.preserves_reversibility); apply_ra1(n,c); self.assertEqual(n.places[a].initial_tokens,5); self.assertNotIn(t,n.transitions)
-    def test_ra2_prefire(self):
-        n=PetriNet(); a=n.add_place(tokens=1); p=n.add_place(tokens=3); b=n.add_place(); t=n.add_transition(); u=n.add_transition(); n.add_arc(a,t); n.add_arc(t,p); n.add_arc(p,u); n.add_arc(u,b,weight=2)
-        apply_ra2(n,find_ra2_candidates(n)[0]); self.assertEqual(n.places[b].initial_tokens,6); self.assertEqual(n.transition_structure(t).regular_outputs[b],2)
+    def test_ra2_requires_empty_place_and_merges_weighted_outputs(self):
+        n=PetriNet(); a=n.add_place(tokens=1); p=n.add_place(); b=n.add_place()
+        t=n.add_transition(); u=n.add_transition()
+        n.add_arc(a,t); n.add_arc(t,p); n.add_arc(p,u)
+        n.add_arc(t,b,weight=3); n.add_arc(u,b,weight=2)
+        candidate=find_ra2_candidates(n)[0]
+        n.add_token(p)
+        self.assertFalse(find_ra2_candidates(n))
+        before=n.to_dict()
+        with self.assertRaises(ValueError): apply_ra2(n,candidate)
+        self.assertEqual(n.to_dict(),before)
+        n.set_tokens(p,0,update_initial=True)
+        apply_ra2(n,find_ra2_candidates(n)[0])
+        self.assertEqual(n.places[b].initial_tokens,0)
+        self.assertEqual(n.transition_structure(t).regular_outputs[b],5)
     def test_rb1(self):
         n=PetriNet(); a=n.add_place(tokens=1); b=n.add_place(tokens=2); t=n.add_transition(); u=n.add_transition()
         for p in (a,b): n.add_arc(t,p); n.add_arc(p,u)
@@ -131,10 +180,26 @@ class ReductionTests(unittest.TestCase):
         n=PetriNet(); p=n.add_place(tokens=1)
         for _ in range(3): t=n.add_transition(); n.add_arc(p,t); n.add_arc(t,p)
         apply_rc1(n,find_rc1_candidates(n)[0]); self.assertFalse(n.places); self.assertEqual(len(n.transitions),3)
-    def test_rc2(self):
-        n=PetriNet(); t=n.add_transition()
-        for _ in range(3): p=n.add_place(); n.add_arc(p,t); n.add_arc(t,p)
-        apply_rc2(n,find_rc2_candidates(n)[0]); self.assertFalse(n.transitions); self.assertEqual(len(n.places),3)
+    def test_rc2_requires_one_place_and_another_consumer(self):
+        n=PetriNet(); p=n.add_place(tokens=1); t=n.add_transition()
+        n.add_arc(p,t); n.add_arc(t,p)
+        self.assertFalse(find_rc2_candidates(n))
+        u=n.add_transition(); q=n.add_place(); a=n.add_arc(p,u); n.add_arc(u,q)
+        candidate=find_rc2_candidates(n)[0]
+        n.delete_arc(a)
+        with self.assertRaises(ValueError): apply_rc2(n,candidate)
+        n.add_arc(p,u)
+        apply_rc2(n,find_rc2_candidates(n)[0])
+        self.assertEqual(set(n.transitions),{u})
+        self.assertEqual(n.places[p].initial_tokens,1)
+
+    def test_rc2_rejects_nonunit_and_multiplace(self):
+        n=PetriNet(); p=n.add_place(tokens=2); q=n.add_place(tokens=1)
+        t=n.add_transition(); u=n.add_transition(); v=n.add_transition()
+        n.add_arc(p,t,2); n.add_arc(t,p,2)
+        for place in (p,q): n.add_arc(place,u); n.add_arc(u,place)
+        n.add_arc(p,v); n.add_arc(v,q)
+        self.assertFalse(find_rc2_candidates(n))
     def test_reject_extended_nets(self):
         n,a,b,t,u=cycle(); n.add_arc(a,t,arc_type='reading'); self.assertFalse(reduction_supported(n)); self.assertFalse(find_ra1_candidates(n))
 

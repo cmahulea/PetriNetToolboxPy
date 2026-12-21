@@ -51,6 +51,30 @@ def add_text_element(parent, name: str, text_value):
     return element
 
 
+def add_node_name(parent, node):
+    """Persist the name and optional label offset (relative to its node)."""
+    name = add_text_element(parent, "name", node.name)
+    if node.label_position is not None:
+        graphics = ET.SubElement(name, qname("graphics"))
+        x, y = node.label_position
+        ET.SubElement(graphics, qname("offset"), {"x": str(x), "y": str(y)})
+
+
+def read_node_name(parent, node_id):
+    """Distinguish a missing name from an explicitly empty label."""
+    name = child(parent, "name")
+    if name is None:
+        return node_id, None
+    text = child(name, "text")
+    label = node_id if text is None else (text.text or "")
+    graphics = child(name, "graphics")
+    offset = child(graphics, "offset") if graphics is not None else None
+    position = None
+    if offset is not None:
+        position = (parse_float(offset.get("x")), parse_float(offset.get("y")))
+    return label, position
+
+
 def add_toolspecific(parent):
     return ET.SubElement(
         parent,
@@ -151,7 +175,7 @@ def save_pnml(net: PetriNet, filename: str):
     for place in net.places.values():
         place_el = ET.SubElement(page, qname("place"), {"id": place.id})
 
-        add_text_element(place_el, "name", place.name)
+        add_node_name(place_el, place)
 
         graphics = ET.SubElement(place_el, qname("graphics"))
         ET.SubElement(
@@ -169,6 +193,7 @@ def save_pnml(net: PetriNet, filename: str):
         add_simple_text(ts, "timeDistribution", place.time_distribution)
         add_simple_text(ts, "meanTime", place.mean_time)
         add_simple_text(ts, "outputFunction", place.output_function)
+        add_simple_text(ts, "labelVisible", str(place.label_visible).lower())
 
     # Transitions
     for transition in net.transitions.values():
@@ -178,7 +203,7 @@ def save_pnml(net: PetriNet, filename: str):
             {"id": transition.id},
         )
 
-        add_text_element(transition_el, "name", transition.name)
+        add_node_name(transition_el, transition)
 
         graphics = ET.SubElement(transition_el, qname("graphics"))
         ET.SubElement(
@@ -193,6 +218,7 @@ def save_pnml(net: PetriNet, filename: str):
         ts = add_toolspecific(transition_el)
         add_simple_text(ts, "orientation", transition.orientation)
         add_simple_text(ts, "guard", transition.guard)
+        add_simple_text(ts, "labelVisible", str(transition.label_visible).lower())
         add_simple_text(ts, "timeDistribution", transition.time_distribution)
         add_simple_text(ts, "meanTime", transition.mean_time)
         add_simple_text(ts, "minTime", transition.min_time)
@@ -273,7 +299,7 @@ def load_pnml(filename: str) -> PetriNet:
         if not place_id:
             continue
 
-        name = child_text(place_el, "name", "text", default=place_id)
+        name, label_position = read_node_name(place_el, place_id)
 
         marking_text = child_text(place_el, "initialMarking", "text", default="0")
         initial_tokens = parse_int(marking_text, default=0)
@@ -299,6 +325,8 @@ def load_pnml(filename: str) -> PetriNet:
         net.places[place_id] = Place(
             id=place_id,
             name=name,
+            label_position=label_position,
+            label_visible=ts is None or child_text(ts, "labelVisible", default="true").lower() != "false",
             tokens=initial_tokens,
             initial_tokens=initial_tokens,
             x=x,
@@ -314,7 +342,7 @@ def load_pnml(filename: str) -> PetriNet:
         if not transition_id:
             continue
 
-        name = child_text(transition_el, "name", "text", default=transition_id)
+        name, label_position = read_node_name(transition_el, transition_id)
 
         x = 0.0
         y = 0.0
@@ -346,6 +374,8 @@ def load_pnml(filename: str) -> PetriNet:
         net.transitions[transition_id] = Transition(
             id=transition_id,
             name=name,
+            label_position=label_position,
+            label_visible=ts is None or child_text(ts, "labelVisible", default="true").lower() != "false",
             x=x,
             y=y,
             orientation=orientation,

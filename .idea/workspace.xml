@@ -31,7 +31,7 @@
   <component name="GithubPullRequestsUISettings">{
   &quot;selectedUrlAndAccountId&quot;: {
     &quot;url&quot;: &quot;https://github.com/cmahulea/PetriNetToolboxPy.git&quot;,
-    &quot;accountId&quot;: &quot;c2335fac-699e-4787-89a0-42206995130b&quot;
+    &quot;accountId&quot;: &quot;13b1df9f-a05d-489c-be4c-2ddfdfe5d68c&quot;
   }
 }</component>
   <component name="McpProjectServerCommands">
@@ -162,8 +162,8 @@
   <component name="SharedIndexes">
     <attachedChunks>
       <set>
-        <option value="bundled-js-predefined-d6986cc7102b-9f26556bf277-JavaScript-PY-263.8311.194" />
-        <option value="bundled-python-sdk-bd0420dd69d0-f23a76ab2c22-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-263.8311.194" />
+        <option value="bundled-js-predefined-d6986cc7102b-9f26556bf277-JavaScript-PY-263.9005.85" />
+        <option value="bundled-python-sdk-a73a50669f77-05d4fc6e3bdb-com.jetbrains.pycharm.pro.sharedIndexes.bundled-PY-263.9005.85" />
       </set>
     </attachedChunks>
   </component>
@@ -193,6 +193,8 @@
       <workItem from="1796036771712" duration="24000" />
       <workItem from="1797252483143" duration="41000" />
       <workItem from="1797252560710" duration="2840000" />
+      <workItem from="1797588632930" duration="115000" />
+      <workItem from="1797589158637" duration="428000" />
     </task>
     <servers />
   </component>

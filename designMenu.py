@@ -90,12 +90,12 @@ class ParameterSweepDialog(QDialog):
 
         self.minimum_spin = QDoubleSpinBox()
         self.minimum_spin.setRange(0.0, 1_000_000_000.0)
-        self.minimum_spin.setDecimals(6)
+        self.minimum_spin.setDecimals(2)
         self.minimum_spin.setValue(0.1)
 
         self.maximum_spin = QDoubleSpinBox()
         self.maximum_spin.setRange(0.0, 1_000_000_000.0)
-        self.maximum_spin.setDecimals(6)
+        self.maximum_spin.setDecimals(2)
         self.maximum_spin.setValue(10.0)
 
         self.points_spin = QSpinBox()
@@ -137,11 +137,11 @@ class ParameterSweepDialog(QDialog):
         time_page = QWidget()
         time_form = QFormLayout(time_page)
         self.breakpoint_time_spin = QDoubleSpinBox()
-        self.breakpoint_time_spin.setRange(0.000001, 1_000_000_000.0)
-        self.breakpoint_time_spin.setDecimals(6)
+        self.breakpoint_time_spin.setRange(0.01, 1_000_000_000.0)
+        self.breakpoint_time_spin.setDecimals(2)
         self.breakpoint_time_spin.setSingleStep(1.0)
         current_final_time = float(getattr(breakpoint, "final_time", 1000.0))
-        self.breakpoint_time_spin.setValue(max(0.000001, current_final_time))
+        self.breakpoint_time_spin.setValue(max(0.01, current_final_time))
         time_form.addRow("Final simulation time", self.breakpoint_time_spin)
         self.breakpoint_stack.addWidget(time_page)
 

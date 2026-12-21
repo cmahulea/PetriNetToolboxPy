@@ -47,3 +47,53 @@ class QtSmokeTests(unittest.TestCase):
         d.auto.setChecked(True); d.inputs['Go'].setChecked(True); self.assertEqual(d.outputs['Motor'].text(),'TRUE (1)')
         d.cleanup(); self.assertFalse(d.timer.isActive()); self.assertEqual(w.scene.place_items[b].tokens,0)
         w.set_clean(); w.close()
+
+    def test_label_geometry_and_names_survive_save_and_reload(self):
+        from gui import PetriNetEditor
+        from pnmlIO import load_pnml
+        from pathlib import Path
+        import tempfile
+        w=PetriNetEditor()
+        w.scene.create_place(200, 200); w.scene.create_transition(350, 200)
+        p=next(iter(w.net.places)); t=next(iter(w.net.transitions))
+        pi=w.scene.place_items[p]; ti=w.scene.transition_items[t]
+        w.net.set_place_properties(p,"New place",0)
+        w.net.set_transition_properties(t,"New transition")
+        w.scene.refresh_interpretation_annotations()
+        w.set_clean()
+        pi.label.setPos(35.5,-12.0)
+        self.assertTrue(w.is_dirty)
+        w.set_clean()
+        ti.toggle_label_visibility()
+        self.assertTrue(w.is_dirty)
+        ti.label.setPos(-40,50)
+        with tempfile.TemporaryDirectory() as d:
+            w.current_file_path=str(Path(d)/"labels.pnml")
+            self.assertTrue(w.save_file())
+            w.net=load_pnml(w.current_file_path)
+            w.scene.net=w.net
+            w.scene.rebuild_from_net()
+            pi=w.scene.place_items[p]; ti=w.scene.transition_items[t]
+            self.assertEqual(pi.label.text(),"New place")
+            self.assertEqual(ti.label.text(),"New transition")
+            self.assertEqual((pi.label.x(),pi.label.y()),(35.5,-12.0))
+            self.assertEqual((ti.label.x(),ti.label.y()),(-40,50))
+            self.assertFalse(ti.label.isVisible())
+        w.set_clean(); w.close()
+
+    def test_time_inputs_use_two_decimals(self):
+        from petriNet import PetriNet
+        from propertiesDialogs import PlacePropertiesDialog, TransitionPropertiesDialog
+        from simulationMenu import SimulationDelayDialog, SimulationTimeBreakpointDialog
+        n=PetriNet(); p=n.add_place(); t=n.add_transition()
+        d=PlacePropertiesDialog(n.places[p],show_timing=True)
+        self.assertEqual(d.mean_time_spin.decimals(),2)
+        d=TransitionPropertiesDialog(n.transitions[t],mode="timed")
+        self.assertEqual(d.mean_time_spin.decimals(),2)
+        d=TransitionPropertiesDialog(n.transitions[t],mode="time_interval")
+        self.assertEqual(d.min_time_spin.decimals(),2)
+        self.assertEqual(d.max_time_spin.decimals(),2)
+        self.assertEqual(SimulationDelayDialog(0.123).delay_spin.decimals(),2)
+        dialog=SimulationTimeBreakpointDialog(0.001)
+        self.assertEqual(dialog.time_spin.decimals(),2)
+        self.assertEqual(dialog.time_spin.minimum(),0.01)

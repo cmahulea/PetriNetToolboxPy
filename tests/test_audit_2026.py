@@ -1,8 +1,7 @@
 """Regression tests added during the 2026-11 course audit.
 
 They document (1) the reduction example of the course (H17: 84 -> 7 markings),
-and (2) two cases where a reduction does not transfer a property, which are now
-flagged by the candidates and shown in the user interface.
+and (2) counterexamples and the strict H17 applicability conditions.
 """
 import unittest
 
@@ -51,7 +50,7 @@ class CourseReductionExample(unittest.TestCase):
 
 
 class ReductionPropertyFlags(unittest.TestCase):
-    def test_generalized_rc2_does_not_preserve_liveness(self):
+    def test_generalized_rc2_is_rejected(self):
         net = PetriNet()
         p1 = net.add_place(tokens=1)
         p2 = net.add_place(tokens=0)
@@ -61,11 +60,8 @@ class ReductionPropertyFlags(unittest.TestCase):
             net.add_arc(place, t1); net.add_arc(t1, place)
         for place in (p1, p2):
             net.add_arc(place, t2); net.add_arc(t2, place)
-        candidate = next(c for c in R.find_rc2_candidates(net) if c.transition_id == t2)
-        self.assertFalse(candidate.preserves_liveness)
+        self.assertNotIn(t2, [c.transition_id for c in R.find_rc2_candidates(net)])
         self.assertFalse(properties(net)[1])          # t2 is dead: not live
-        R.apply_rc2(net, candidate)
-        self.assertTrue(properties(net)[1])           # reduced net is live
 
     def test_classical_rc2_preserves_liveness(self):
         net = PetriNet()
@@ -79,7 +75,7 @@ class ReductionPropertyFlags(unittest.TestCase):
         candidate = next(c for c in R.find_rc2_candidates(net) if c.transition_id == loop)
         self.assertTrue(candidate.preserves_liveness)
 
-    def test_ra2_with_initial_tokens_does_not_preserve_reversibility(self):
+    def test_ra2_with_initial_tokens_is_rejected(self):
         net = PetriNet()
         s = net.add_place(tokens=0)
         p = net.add_place(tokens=1)
@@ -87,11 +83,8 @@ class ReductionPropertyFlags(unittest.TestCase):
         t1 = net.add_transition()
         t2 = net.add_transition()
         net.add_arc(s, t1); net.add_arc(t1, p); net.add_arc(p, t2); net.add_arc(t2, q)
-        candidate = R.find_ra2_candidates(net)[0]
-        self.assertFalse(candidate.preserves_reversibility)
+        self.assertFalse(R.find_ra2_candidates(net))
         self.assertFalse(properties(net)[2])
-        R.apply_ra2(net, candidate)
-        self.assertTrue(properties(net)[2])
 
     def test_ra2_without_initial_tokens_is_classical(self):
         net = h17_net()
@@ -169,15 +162,27 @@ class TransferToOriginalNet(unittest.TestCase):
         R.apply_ra2(net, R.find_ra2_candidates(net)[0])
         self.assertIsNone(verdict(net)["bounded"])
 
-    def test_generalized_rc2_liveness_cannot_be_concluded(self):
+    def test_rc2_no_other_consumer_is_rejected(self):
         net = PetriNet()
-        p1 = net.add_place(tokens=1); p2 = net.add_place(tokens=0)
-        t1 = net.add_transition(); t2 = net.add_transition()
-        net.add_arc(p1, t1); net.add_arc(t1, p1)
-        for place in (p1, p2):
-            net.add_arc(place, t2); net.add_arc(t2, place)
-        R.apply_rc2(net, next(c for c in R.find_rc2_candidates(net) if c.transition_id == t2))
-        self.assertIsNone(verdict(net)["live"])
+        p = net.add_place(tokens=0)
+        loop = net.add_transition()
+        net.add_arc(p, loop); net.add_arc(loop, p)
+        self.assertFalse(R.find_rc2_candidates(net))
+        self.assertFalse(properties(net)[1])
+
+    def test_ra1_no_certified_drain_does_not_infer_reversibility(self):
+        net = PetriNet()
+        p = net.add_place(); q = net.add_place()
+        t = net.add_transition()
+        net.add_arc(p,t); net.add_arc(t,q)
+        R.apply_ra1(net, R.find_ra1_candidates(net)[0])
+        self.assertIsNone(verdict(net)["reversible"])
+
+    def test_ra2_covering_semiflow_certifies_boundedness(self):
+        net = h17_net()
+        R.apply_ra2(net, R.find_ra2_candidates(net)[0])
+        self.assertTrue(net.reduction_notes[-1]["covered"])
+        self.assertIs(verdict(net)["bounded"], True)
 
     def test_manual_edit_clears_notes(self):
         net = h17_net()
@@ -214,6 +219,32 @@ class WeightedRules(unittest.TestCase):
             net.add_arc(a, x, 2); net.add_arc(x, b, 3)
         self.assertEqual(len(R.find_rb2_candidates(net)), 1)
 
+    def test_rb2_equal_incidence_is_not_enough(self):
+        net = PetriNet()
+        p = net.add_place(tokens=2); t = net.add_transition(); u = net.add_transition()
+        net.add_arc(p,t,1); net.add_arc(t,p,1)
+        net.add_arc(p,u,2); net.add_arc(u,p,2)
+        self.assertFalse(R.find_rb2_candidates(net))
+
+    def test_ra1_sums_coincident_external_arcs(self):
+        net = PetriNet()
+        p = net.add_place(tokens=2); q = net.add_place(tokens=3)
+        t = net.add_transition(); u = net.add_transition()
+        net.add_arc(p,t); net.add_arc(t,q)
+        net.add_arc(u,p,2); net.add_arc(u,q,3)
+        candidate = next(c for c in R.find_ra1_candidates(net) if c.transition_id==t)
+        self.assertFalse(candidate.preserves_reversibility)
+        self.assertTrue(candidate.has_feed)
+        R.apply_ra1(net,candidate)
+        self.assertEqual(net.places[p].initial_tokens,5)
+        self.assertEqual(net.transition_structure(u).regular_outputs[p],5)
+
+    def test_ra2_rejects_nonunit_internal_arcs(self):
+        net = PetriNet()
+        p = net.add_place(); a = net.add_transition(); b = net.add_transition()
+        net.add_arc(a,p,2); net.add_arc(p,b,1)
+        self.assertFalse(R.find_ra2_candidates(net))
+
     def test_ra1_with_weighted_external_arc(self):
         net = PetriNet()
         p = net.add_place(tokens=2); q = net.add_place()
@@ -225,14 +256,12 @@ class WeightedRules(unittest.TestCase):
 class DrainRemovedLater(unittest.TestCase):
     """RA1 condition when the transition that empties q is removed later by RC2."""
 
-    def build(self, r_tokens):
-        # a -> t -> q -> u -> a, u also reads r.  After RA1 (a + q), u is a self-loop on
-        # (a, r) and RC2 removes it.
+    def build(self, tokens):
         net = PetriNet()
-        a = net.add_place(tokens=1); q = net.add_place(); r = net.add_place(tokens=r_tokens)
-        t = net.add_transition(); u = net.add_transition()
-        for x, y in ((a, t), (t, q), (q, u), (r, u), (u, a), (u, r)):
-            net.add_arc(x, y)
+        a = net.add_place(tokens=tokens); q = net.add_place()
+        t = net.add_transition(); u = net.add_transition(); v = net.add_transition()
+        for x, y in ((a,t),(t,q),(q,u),(u,a),(q,v),(v,a)):
+            net.add_arc(x,y)
         R.apply_ra1(net, next(c for c in R.find_ra1_candidates(net) if c.transition_id == t))
         R.apply_rc2(net, next(c for c in R.find_rc2_candidates(net) if c.transition_id == u))
         return net
@@ -241,7 +270,7 @@ class DrainRemovedLater(unittest.TestCase):
         self.assertIs(verdict(self.build(1))["reversible"], True)
 
     def test_drain_that_never_fires(self):
-        self.assertIs(verdict(self.build(0))["reversible"], False)
+        self.assertIsNone(verdict(self.build(0))["reversible"])
 
 
 if __name__ == "__main__":

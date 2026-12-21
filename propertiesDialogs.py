@@ -27,7 +27,7 @@ class TimePropertiesMixin:
         self.mean_time_spin = QDoubleSpinBox()
         self.mean_time_spin.setMinimum(0.0)
         self.mean_time_spin.setMaximum(1_000_000.0)
-        self.mean_time_spin.setDecimals(4)
+        self.mean_time_spin.setDecimals(2)
         self.mean_time_spin.setValue(mean_time)
 
         self.time_distribution_combo.currentTextChanged.connect(
@@ -58,7 +58,7 @@ class TimeIntervalMixin:
         self.min_time_spin = QDoubleSpinBox()
         self.min_time_spin.setMinimum(0.0)
         self.min_time_spin.setMaximum(1_000_000.0)
-        self.min_time_spin.setDecimals(4)
+        self.min_time_spin.setDecimals(2)
         self.min_time_spin.setValue(min_time)
 
         self.max_time_infinite_check = QCheckBox("Infinity")
@@ -67,7 +67,7 @@ class TimeIntervalMixin:
         self.max_time_spin = QDoubleSpinBox()
         self.max_time_spin.setMinimum(0.0)
         self.max_time_spin.setMaximum(1_000_000.0)
-        self.max_time_spin.setDecimals(4)
+        self.max_time_spin.setDecimals(2)
 
         if max_time is not None:
             self.max_time_spin.setValue(max_time)

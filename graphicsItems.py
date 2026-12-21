@@ -31,6 +31,14 @@ class MovableLabel(QGraphicsSimpleTextItem):
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self.setZValue(10)
 
+    def itemChange(self, change, value):
+        result = super().itemChange(change, value)
+        if change == QGraphicsItem.GraphicsItemChange.ItemPositionHasChanged:
+            scene = self.scene()
+            if scene is not None and hasattr(scene, "notify_label_moved"):
+                scene.notify_label_moved(self.parentItem())
+        return result
+
     def mousePressEvent(self, event):
         self.setCursor(Qt.CursorShape.ClosedHandCursor)
         super().mousePressEvent(event)
@@ -116,6 +124,9 @@ class PlaceItem(BoundedItemMixin, QGraphicsEllipseItem):
 
     def toggle_label_visibility(self):
         self.label.setVisible(not self.label.isVisible())
+        scene = self.scene()
+        if scene is not None and hasattr(scene, "notify_label_visibility_changed"):
+            scene.notify_label_visibility_changed(self)
 
     def set_tokens(self, tokens):
         self.tokens = tokens
@@ -236,6 +247,9 @@ class TransitionItem(BoundedItemMixin, QGraphicsRectItem):
 
     def toggle_label_visibility(self):
         self.label.setVisible(not self.label.isVisible())
+        scene = self.scene()
+        if scene is not None and hasattr(scene, "notify_label_visibility_changed"):
+            scene.notify_label_visibility_changed(self)
 
     def set_orientation(self, orientation: str):
         if orientation not in {"vertical", "horizontal"}:

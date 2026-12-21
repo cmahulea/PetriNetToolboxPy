@@ -277,6 +277,9 @@ class PetriNetScene(QGraphicsScene):
                 tokens=place.tokens,
             )
 
+            if place.label_position is not None:
+                item.label.setPos(*place.label_position)
+            item.label.setVisible(place.label_visible)
             self.place_items[place_id] = item
             self.addItem(item)
 
@@ -290,6 +293,9 @@ class PetriNetScene(QGraphicsScene):
                 orientation=transition.orientation,
             )
 
+            if transition.label_position is not None:
+                item.label.setPos(*transition.label_position)
+            item.label.setVisible(transition.label_visible)
             self.transition_items[transition_id] = item
             self.addItem(item)
 
@@ -670,6 +676,30 @@ class PetriNetScene(QGraphicsScene):
 
         if self.editor_window is not None:
             self.editor_window.mark_dirty()
+
+    def _label_model(self, item):
+        if isinstance(item, PlaceItem):
+            return self.net.places.get(item.node_id)
+        if isinstance(item, TransitionItem):
+            return self.net.transitions.get(item.node_id)
+        return None
+
+    def notify_label_moved(self, item):
+        model = self._label_model(item)
+        if model is not None:
+            pos = item.label.pos()
+            offset = (pos.x(), pos.y())
+            if model.label_position != offset:
+                model.label_position = offset
+                if self.editor_window is not None:
+                    self.editor_window.mark_dirty()
+
+    def notify_label_visibility_changed(self, item):
+        model = self._label_model(item)
+        if model is not None:
+            model.label_visible = item.label.isVisible()
+            if self.editor_window is not None:
+                self.editor_window.mark_dirty()
 
     def notify_arc_control_points_changed(self, arc_item: ArcItem):
         """Stores graphical Bezier control points in the logical arc."""

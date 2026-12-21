@@ -65,6 +65,9 @@ class Place:
     time_distribution: str = "untimed"
     mean_time: float = 0.0
     output_function: str = ""
+    # Label offset relative to the node; None uses the editor default.
+    label_position: Optional[tuple[float, float]] = None
+    label_visible: bool = True
 
 
 @dataclass
@@ -83,6 +86,8 @@ class Transition:
     min_time: float = 0.0
     max_time: Optional[float] = None  # None means infinity
     guard: str = "TRUE"
+    label_position: Optional[tuple[float, float]] = None
+    label_visible: bool = True
 
 
 @dataclass

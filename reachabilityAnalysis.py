@@ -464,13 +464,13 @@ def transfer_report(
     - RA1, q = removed place, p = fused place:
         * liveness: if p has no input transition, t fires at most M0(p) times,
           so the original net is NOT live;
-        * reversibility, •q = {t}: the original is reversible iff the reduced
-          net is reversible AND (an output transition of q fires in the reduced
-          graph, so q can be emptied, OR p is never marked);
+        * reversibility, •q = {t}: reversibility of the reduced net transfers
+          if an output transition of q fires in the reduced graph (H17's
+          sufficient condition);
         * reversibility, •q != {t}: does not transfer (only "not reversible").
-    - RA2: boundedness transfers if a P-semiflow covers the removed place;
-      with pre-firing (M0(p) > 0) reversibility does not transfer.
-    - RC2 generalized: liveness does not transfer (only "not live").
+    - RA2: M0(p) = 0 is required; boundedness transfers if a P-semiflow
+      covers the removed place.
+    - Legacy notes from older generalized RA2/RC2 reductions are still reported.
     RB1, RB2, RC1 and classical RC2 need no condition.
     """
     notes = result.reduction_notes
@@ -500,41 +500,33 @@ def transfer_report(
                 unknown("reversible")
                 continue
             drains = sorted_ids(t2 for t2 in note.get("drain", []) if t2 in fired)
-            proxies = sorted_ids(t2 for t2 in note.get("drain_proxy", []) if t2 in fired)
             feed_fires = note.get("feed_fired") or any(t2 in fired for t2 in note.get("feed", []))
-            never_marked = (note.get("m0_p", 0) == 0 and not feed_fires
-                            and not note.get("feed_lost"))
             if drains:
-                lines.append(f"{head}: {q} can be emptied ({', '.join(drains)} fires in "
-                             "this graph). Reversibility transfers.")
+                lines.append(f"{head}: an output of {q} ({', '.join(drains)}) fires in "
+                             "this graph. The H17 reversibility condition is satisfied.")
             elif note.get("drain_fired"):
-                lines.append(f"{head}: {q} can be emptied (an output transition of {q}, "
-                             "removed by a later reduction, was checked to fire before its "
-                             "removal). Reversibility transfers.")
-            elif proxies:
-                lines.append(f"{head}: {q} can be emptied ({', '.join(proxies)} fires in this "
-                             "graph, so the output transition of {q} removed by a later RA1 "
-                             "fired). Reversibility transfers.".replace("{q}", q))
-            elif never_marked:
-                lines.append(f"{head}: {p} is never marked, so {t} never fires. "
-                             "Reversibility transfers.")
-            elif note.get("drain_lost") or note.get("feed_lost") or note.get("unknown"):
+                lines.append(f"{head}: an output of {q}, removed by a later reduction, "
+                             "was verified to fire before its removal. Reversibility transfers.")
+            elif note.get("drain_lost") or note.get("unknown"):
                 lines.append(f"{head}: a transition used by the reversibility condition was "
                              "removed by a later reduction and could not be checked; check it "
                              "on the net obtained right after RA1.")
                 unknown("reversible")
-            else:
-                lines.append(f"{head}: no output transition of {q} "
-                             f"({', '.join(note.get('drain', [])) or 'none'}) fires in this graph, "
-                             f"so tokens moved by {t} cannot leave {q}. The original net is "
-                             "NOT reversible.")
+            elif note.get("m0_p", 0) > 0 or feed_fires:
+                lines.append(f"{head}: no output of {q} fires, but {p} can contain tokens. "
+                             "Tokens moved by the removed transition cannot leave the second "
+                             "place: the original net is NOT reversible.")
                 verdict["reversible"] = False
+            else:
+                lines.append(f"{head}: no firing of an output of {q} was established. "
+                             "The H17 reversibility condition is not met; analyse the previous net.")
+                unknown("reversible")
         elif rule == "RA2":
             head = f"- RA2 ({note['t1']} + {note['transition']}, place {note['place']})"
             if note.get("covered") is not True:
-                lines.append(f"{head}: no P-semiflow covers {note['place']}; {note['t1']} may "
-                             f"fire repeatedly without {note['transition']}, so boundedness "
-                             "does not transfer.")
+                reason = "no P-semiflow covers" if note.get("covered") is False else "could not establish a P-semiflow covering"
+                lines.append(f"{head}: {reason} {note['place']}; boundedness "
+                             "does not transfer (check the previous net).")
                 unknown("bounded")
             if note.get("prefired"):
                 lines.append(f"{head}: {note['transition']} was pre-fired (initial tokens in "

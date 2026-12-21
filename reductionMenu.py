@@ -43,7 +43,7 @@ class ReductionMenuController:
         self.action_find_ra1 = QAction("RA1 - Place fusion", self.editor_window)
         self.action_find_ra1.setToolTip(
             "Find a p1 -> t -> p2 construction where RA1 place fusion can be applied. "
-            "Reversibility-preserving constructions are searched first."
+            "Candidates meeting the structural reversibility prerequisites are searched first."
         )
         self.action_find_ra1.triggered.connect(self.find_ra1)
         self.find_menu.addAction(self.action_find_ra1)
@@ -54,7 +54,8 @@ class ReductionMenuController:
         )
         self.action_find_ra2.setToolTip(
             "Find a t1 -> p -> t2 construction where RA2 fusion of series "
-            "transitions can be applied."
+            "transitions can be applied. M0(p) must be zero; boundedness transfer "
+            "requires a P-semiflow covering p."
         )
         self.action_find_ra2.triggered.connect(self.find_ra2)
         self.find_menu.addAction(self.action_find_ra2)
@@ -64,7 +65,7 @@ class ReductionMenuController:
             self.editor_window,
         )
         self.action_find_rb1.setToolTip(
-            "Find two places with identical input and output transition sets; "
+            "Find two places with identical Pre and Post rows (including weights); "
             "the place with the larger initial marking is redundant."
         )
         self.action_find_rb1.triggered.connect(self.find_rb1)
@@ -75,7 +76,7 @@ class ReductionMenuController:
             self.editor_window,
         )
         self.action_find_rb2.setToolTip(
-            "Find two transitions with identical input-place and output-place sets; "
+            "Find two transitions with identical Pre and Post columns (including weights); "
             "one of the parallel transitions can be removed."
         )
         self.action_find_rb2.triggered.connect(self.find_rb2)
@@ -98,9 +99,8 @@ class ReductionMenuController:
             self.editor_window,
         )
         self.action_find_rc2.setToolTip(
-            "Find a transition t connected to one or more places by regular "
-            "unit arcs in both directions. If every incident arc belongs to "
-            "such a reciprocal pair, the transition can be removed."
+            "Find a transition t with a unit self-loop on exactly one place p, "
+            "where another retained transition also consumes from p."
         )
         self.action_find_rc2.triggered.connect(self.find_rc2)
         self.find_menu.addAction(self.action_find_rc2)
@@ -178,13 +178,9 @@ class ReductionMenuController:
             )
             return
 
-        # Strict search policy requested for RA1: as long as at least one
-        # reversibility-preserving candidate exists, non-preserving candidates
-        # are not offered.  They become searchable only after no preserving
-        # construction remains in the current net.
+        # Prefer candidates meeting the structural reversibility conditions.
+        # Actual firability of a drain is checked in the reachability analysis.
         candidates = preferred_ra1_candidates(self.editor_window.net)
-        preserving_mode = bool(candidates and candidates[0].preserves_reversibility)
-
         next_index = self._candidate_index(candidates, self.RULE_RA1)
         candidate = candidates[next_index]
         self._activate_candidate(candidate, self.RULE_RA1)
@@ -200,17 +196,15 @@ class ReductionMenuController:
             f"{p2.name} ({candidate.p2_id}). "
             "Right-click a red element to apply RA1."
         )
-        if preserving_mode:
+        if not candidate.has_feed:
+            message += " The first place has no input: liveness does not transfer."
+        if candidate.preserves_reversibility and candidate.has_drain:
             message += (
-                f" Reversibility transfers only if an output transition of "
-                f"{candidate.p2_id} can fire in the reduced graph (so {candidate.p2_id} "
-                "can be emptied); Analysis > Liveness and reversibility checks it."
+                " Reversibility transfers only if an output transition of "
+                f"{candidate.p2_id} fires in the reduced graph."
             )
         else:
-            message += (
-                " No reversibility-preserving RA1 construction exists; "
-                "this candidate does NOT preserve reversibility."
-            )
+            message += " Structural conditions for reversibility transfer are not met."
 
         self.editor_window.statusBar().showMessage(message)
 
@@ -227,9 +221,8 @@ class ReductionMenuController:
                 "No construction satisfying RA2 was found in the current Petri net.\n\n"
                 "RA2 requires exactly one input t1 -> p and one output p -> t2, "
                 "and p must be the only input of t2. Arcs connected to the "
-                "disappearing place p must be regular unit arcs. The intermediate "
-                "place may contain initial tokens; before fusion, t2 will be fired "
-                "once per initial token to consume them.",
+                "disappearing place p must be regular unit arcs, and its initial "
+                "marking M0(p) must be zero (H17).",
             )
             self.editor_window.statusBar().showMessage(
                 "RA2: no reducible construction found."
@@ -249,10 +242,8 @@ class ReductionMenuController:
             f"{t1.name} ({candidate.t1_id}) -> "
             f"{p.name} ({candidate.place_id}) -> "
             f"{t2.name} ({candidate.t2_id}). "
-            + ("" if candidate.preserves_reversibility else
-               f"M0({candidate.place_id}) > 0: t2 will be pre-fired and "
-               "reversibility is NOT preserved. ")
-            + "Right-click a red element to apply RA2."
+            "M0(p) = 0. Boundedness transfers if a P-semiflow covers p. "
+            "Right-click a red element to apply RA2."
         )
 
     def find_rb1(self):
@@ -357,7 +348,7 @@ class ReductionMenuController:
         self.editor_window.statusBar().showMessage(
             f"RC1 candidate {next_index + 1}/{len(candidates)}: "
             f"place {p.name} ({candidate.place_id}), M0={p.initial_tokens}, "
-            f"with reciprocal unit arcs to {len(candidate.transition_ids)} transition(s): "
+            f"with balanced self-loop arcs to {len(candidate.transition_ids)} transition(s): "
             f"{transition_text}. Right-click a red element to apply RC1."
         )
 
@@ -372,9 +363,9 @@ class ReductionMenuController:
                 self.editor_window,
                 "RC2 - Redundant self-loop transition",
                 "No construction satisfying RC2 was found in the current Petri net.\n\n"
-                "RC2 requires a transition t connected to one or more places. "
-                "For every connected place p there must be one arc p -> t and one "
-                "arc t -> p. All arcs incident to t must be regular and have weight 1.",
+                "RC2 requires exactly one input place and the same output place p, "
+                "with regular unit arcs in both directions. Another retained "
+                "transition must also consume tokens from p.",
             )
             self.editor_window.statusBar().showMessage(
                 "RC2: no reducible construction found."
@@ -395,9 +386,8 @@ class ReductionMenuController:
             f"RC2 candidate {next_index + 1}/{len(candidates)}: "
             f"transition {t.name} ({candidate.transition_id}) with reciprocal unit "
             f"arcs to {len(candidate.place_ids)} place(s): {place_text}. "
-            + ("Liveness is preserved. " if candidate.preserves_liveness
-               else "Liveness is NOT preserved (generalized RC2). ")
-            + "Right-click a red element to apply RC2."
+            "Another retained transition consumes from this place. "
+            "Right-click a red element to apply RC2."
         )
 
     # ------------------------------------------------------------
@@ -459,20 +449,29 @@ class ReductionMenuController:
         if candidate is None or self.active_rule != self.RULE_RA1:
             return
 
-        if not candidate.preserves_reversibility:
-            p2 = self.editor_window.net.places.get(candidate.p2_id)
-            p2_text = (
-                f"{p2.name} ({candidate.p2_id})"
-                if p2 is not None
-                else candidate.p2_id
+        warnings = []
+        if not candidate.has_feed:
+            warnings.append(
+                "The first place has no input transition: the original net is not live."
             )
-            extra = len(candidate.additional_p2_input_arc_ids)
+        if not candidate.preserves_reversibility:
+            warnings.append(
+                "The second place has additional inputs: reversibility does not transfer."
+            )
+        elif not candidate.has_drain:
+            warnings.append(
+                "The second place has no output transition: the H17 reversibility "
+                "condition is not met."
+            )
+        else:
+            warnings.append(
+                "Reversibility can be transferred only if an output of the second "
+                "place fires in the reduced reachability graph."
+            )
+        if warnings:
             answer = QMessageBox.question(
-                self.editor_window,
-                "Apply RA1 - Place fusion",
-                f"{p2_text} has {extra} additional input arc(s).\n\n"
-                "RA1 can be applied, but reversibility is not preserved in this case.\n\n"
-                "Apply the reduction anyway?",
+                self.editor_window, "Apply RA1 - Place fusion",
+                "\n\n".join(warnings) + "\n\nApply the reduction?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
                 QMessageBox.StandardButton.No,
             )
@@ -519,36 +518,6 @@ class ReductionMenuController:
         p_id = candidate.place_id
         t2_id = candidate.t2_id
 
-        p = self.editor_window.net.places.get(p_id)
-        initial_tokens = int(p.initial_tokens) if p is not None else 0
-
-        if initial_tokens > 0:
-            t2 = self.editor_window.net.transitions.get(t2_id)
-            t2_name = t2.name if t2 is not None else t2_id
-            answer = QMessageBox.question(
-                self.editor_window,
-                "Apply RA2 - Fusion of series transitions",
-                f"The intermediate place {p_id} contains {initial_tokens} initial "
-                f"token(s).\n\nTo apply RA2, the output transition "
-                f"{t2_name} ({t2_id}) will first be fired {initial_tokens} time(s), "
-                "consuming all tokens from the intermediate place and updating "
-                "the initial marking of its output places.\n\n"
-                "This changes the initial marking. Properties of the reduced model "
-                "must be interpreted with respect to the pre-fired marking.\n\n"
-                "Classical RA2 requires M0(p) = 0. With this pre-firing, "
-                "reversibility of the reduced net does NOT imply reversibility "
-                "of the original net: check reversibility on the original net.\n\n"
-                "After that, the intermediate place will be removed and the two "
-                "transitions will be fused.\n\nContinue?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
-            )
-            if answer != QMessageBox.StandardButton.Yes:
-                self.editor_window.statusBar().showMessage(
-                    "RA2 cancelled: the output transition was not fired."
-                )
-                return
-
         try:
             fused_transition_id = apply_ra2(self.editor_window.net, candidate)
         except ValueError as error:
@@ -567,17 +536,22 @@ class ReductionMenuController:
         self.editor_window.handle_place_deleted_for_breakpoint(p_id)
         self._rebuild_after_reduction()
 
-        if initial_tokens > 0:
-            self.editor_window.statusBar().showMessage(
-                f"RA2 applied: {t2_id} fired {initial_tokens} time(s) to consume "
-                f"the initial marking of {p_id}; transitions {t1_id} and {t2_id} "
-                f"fused into {fused_transition_id}."
-            )
+        note = self.editor_window.net.reduction_notes[-1]
+        if note.get("covered") is True:
+            boundedness = "A P-semiflow covers the removed place; boundedness transfers."
         else:
-            self.editor_window.statusBar().showMessage(
-                f"RA2 applied: transitions {t1_id} and {t2_id} fused into "
-                f"{fused_transition_id}; intermediate place {p_id} removed."
+            boundedness = (
+                "No covering P-semiflow was established. Boundedness of the reduced "
+                "net does not guarantee boundedness of the original net."
             )
+            QMessageBox.warning(
+                self.editor_window, "RA2 - Boundedness", boundedness
+            )
+        self.editor_window.statusBar().showMessage(
+            f"RA2 applied: transitions {t1_id} and {t2_id} fused into "
+            f"{fused_transition_id}; empty intermediate place {p_id} removed. "
+            + boundedness
+        )
 
     # ------------------------------------------------------------
     # RB1 application
@@ -680,7 +654,7 @@ class ReductionMenuController:
 
         self.editor_window.statusBar().showMessage(
             f"RC1 applied: redundant place {place_id} removed together with its "
-            f"unit self-loop arcs to {len(transition_ids)} transition(s)."
+            f"balanced self-loop arcs to {len(transition_ids)} transition(s)."
         )
 
     # ------------------------------------------------------------
@@ -694,25 +668,13 @@ class ReductionMenuController:
 
         place_ids = candidate.place_ids
 
-        if candidate.preserves_liveness:
-            rc2_text = (
-                "RC2 removes a self-loop transition that does not change the "
-                "marking. Another transition consumes from the same place, so "
-                "liveness of the reduced net implies liveness of the original "
-                "net.\n\nNote: a deadlock found in the reduced net need not "
-                "be a deadlock of the original net (the removed transition "
-                "may still be enabled there).\n\nContinue?"
-            )
-        else:
-            rc2_text = (
-                "WARNING: generalized RC2 (self-loop on several places, or no "
-                "other transition consumes from the place).\n\n"
-                "Boundedness and reversibility are preserved, but LIVENESS IS NOT: "
-                "the removed transition may be dead in the original net while "
-                "the reduced net is live. Check its liveness in the original "
-                "net.\n\nA deadlock found in the reduced net need not be a "
-                "deadlock of the original net.\n\nContinue?"
-            )
+        rc2_text = (
+            "RC2 removes a unit self-loop on one place. Another retained transition "
+            "consumes from the same place, so boundedness, liveness and reversibility "
+            "are preserved.\n\nNote: a deadlock in the reduced net need not be "
+            "a deadlock of the original net (the removed transition may still "
+            "be enabled).\n\nContinue?"
+        )
         answer = QMessageBox.question(
             self.editor_window, "Apply RC2", rc2_text,
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
